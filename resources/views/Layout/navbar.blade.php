@@ -19,85 +19,87 @@
             transition: all 0.2s ease-in-out;
         }
 
-        
         .sidebar .nav-link:hover {
             background-color: white;
             color: #264191 !important;
         }
 
-        
         .sidebar .nav-link.active {
-            background-color: transparent;
+            background-color: rgba(255, 255, 255, 0.18);
             color: white;
+            font-weight: 600;
         }
 
-        
         .sidebar .nav-link.active:hover {
             background-color: white;
             color: #264191 !important;
         }
-            </style>
+    </style>
 </head>
 
 <body>
 
     <div class="d-flex">
 
-        <!-- Ditambahkan class sidebar dan mengganti text-bg-primary menjadi text-white -->
         <aside class="sidebar d-flex flex-column flex-shrink-0 p-3 text-white min-vh-100" style="width: 250px;">
 
-            <a href="#" class="d-flex align-items-center mb-4 text-white text-decoration-none">
+            <a href="{{ url('/dashboard') }}" class="d-flex align-items-center mb-4 text-white text-decoration-none">
                 <span class="fs-4 fw-bold">SEPAK</span>
             </a>
 
             <hr>
 
-        <ul class="nav nav-pills flex-column mb-auto gap-2">
+            <ul class="nav nav-pills flex-column mb-auto gap-2">
 
-            <li class="nav-item">
-                <a href="#" class="nav-link active">
-                    Dashboard
-                </a>
-            </li>
+                <li class="nav-item">
+                    <a href="{{ url('/dashboard') }}" class="nav-link {{ request()->is('dashboard') ? 'active' : '' }}">
+                        Dashboard
+                    </a>
+                </li>
 
-            <li>
-                <a href="#" class="nav-link">
-                    Manajemen Barang
-                </a>
-            </li>
+                <li>
+                    <a href="{{ route('manajemen-barang.index') }}" class="nav-link {{ request()->is('manajemen-barang*') ? 'active' : '' }}">
+                        Manajemen Barang
+                    </a>
+                </li>
 
-            <li>
-                <a href="#" class="nav-link">
-                    Manajemen Pengguna
-                </a>
-            </li>
+                <li>
+                    <a href="#" class="nav-link">
+                        Manajemen Pengguna
+                    </a>
+                </li>
 
-            <li>
-                <a href="#" class="nav-link">
-                    Peminjaman
-                </a>
-            </li>
-           <li>
-                <a href="#" class="nav-link">
-                    Persetujuan
-                </a>
-            </li>
-            <li>
-                <a href="#" class="nav-link">
-                    Pengembalian
-                </a>
-            </li>
-                        <li>
-                <a href="#" class="nav-link">
-                    Laporan
-                </a>
-            </li>
-                        <li>
-                <a href="#" class="nav-link">
-                    Tentang Kami
-                </a>
-            </li>
-        </ul>
+                <li>
+                    <a href="{{ url('/formulir-peminjaman') }}" class="nav-link {{ request()->is('formulir-peminjaman*') ? 'active' : '' }}">
+                        Peminjaman
+                    </a>
+                </li>
+
+                <li>
+                    <a href="{{ url('/persetujuan-peminjaman') }}" class="nav-link {{ request()->is('persetujuan-peminjaman*') ? 'active' : '' }}">
+                        Persetujuan
+                    </a>
+                </li>
+
+                <li>
+                    <a href="{{ url('/pengembalian-barang') }}" class="nav-link {{ request()->is('pengembalian-barang*') ? 'active' : '' }}">
+                        Pengembalian
+                    </a>
+                </li>
+
+                <li>
+                    <a href="{{ url('/riwayat-peminjaman') }}" class="nav-link {{ request()->is('riwayat-peminjaman*') ? 'active' : '' }}">
+                        Laporan
+                    </a>
+                </li>
+
+                <li>
+                    <a href="#" class="nav-link">
+                        Tentang Kami
+                    </a>
+                </li>
+
+            </ul>
 
             <hr>
 
@@ -108,15 +110,7 @@
         </aside>
 
         <main class="flex-grow-1 p-4">
-
-            <h1>Dashboard</h1>
-
-            <p>
-                Selamat datang di website SEPAK.
-            </p>
-
             @yield('navbar')
-
         </main>
 
     </div>
