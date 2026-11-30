@@ -64,7 +64,7 @@
                 </li>
 
                 <li>
-                    <a href="#" class="nav-link">
+                    <a href="{{ route('manajemen-pengguna.index') }}" class="nav-link {{ request()->is('manajemen-pengguna*') ? 'active' : '' }}">
                         Manajemen Pengguna
                     </a>
                 </li>
