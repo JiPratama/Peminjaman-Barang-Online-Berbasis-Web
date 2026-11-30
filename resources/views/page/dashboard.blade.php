@@ -18,7 +18,6 @@
         </div>
     </div>
 
-    <!-- Statistik Ringkasan -->
     <div class="sp-stat-grid">
         <div class="sp-card sp-stat">
             <div class="sp-stat-icon">▣</div>
