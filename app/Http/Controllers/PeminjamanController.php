@@ -265,4 +265,90 @@ class PeminjamanController extends Controller
             ->route('pengembalian-barang.index')
             ->with('success', "Pengembalian {$peminjaman->kode_peminjaman} berhasil dicatat dan stok barang dikembalikan.");
     }
+
+    public function riwayat(Request $request)
+    {
+        $query = Peminjaman::query()->with('barang')->latest();
+
+        if ($request->filled('search')) {
+            $search = trim($request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('kode_peminjaman', 'like', "%{$search}%")
+                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
+                    ->orWhere('divisi', 'like', "%{$search}%")
+                    ->orWhereHas('barang', function ($b) use ($search) {
+                        $b->where('nama_barang', 'like', "%{$search}%")
+                            ->orWhere('kode_barang', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->input('status'));
+        }
+
+        if ($request->filled('dari_tanggal')) {
+            $query->whereDate('tanggal_pinjam', '>=', $request->input('dari_tanggal'));
+        }
+
+        if ($request->filled('sampai_tanggal')) {
+            $query->whereDate('tanggal_pinjam', '<=', $request->input('sampai_tanggal'));
+        }
+
+        $peminjamans = $query->paginate(15)->withQueryString();
+
+        $stats = [
+            'total' => Peminjaman::count(),
+            'menunggu' => Peminjaman::where('status', 'Menunggu Persetujuan')->count(),
+            'disetujui' => Peminjaman::where('status', 'Disetujui')->count(),
+            'ditolak' => Peminjaman::where('status', 'Ditolak')->count(),
+            'dikembalikan' => Peminjaman::where('status', 'Dikembalikan')->count(),
+        ];
+
+        return view('page.riwayat-peminjaman', compact('peminjamans', 'stats'));
+    }
+
+    public function jadwalPengembalian(Request $request)
+    {
+        $query = Peminjaman::query()
+            ->with('barang')
+            ->where('status', 'Disetujui')
+            ->orderBy('tanggal_kembali_rencana', 'asc');
+
+        if ($request->filled('search')) {
+            $search = trim($request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('kode_peminjaman', 'like', "%{$search}%")
+                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
+                    ->orWhere('divisi', 'like', "%{$search}%")
+                    ->orWhereHas('barang', function ($b) use ($search) {
+                        $b->where('nama_barang', 'like', "%{$search}%")
+                            ->orWhere('kode_barang', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $today = now()->startOfDay();
+
+        if ($request->input('filter') === 'jatuh_tempo') {
+            $query->whereDate('tanggal_kembali_rencana', '<', $today);
+        } elseif ($request->input('filter') === 'hari_ini') {
+            $query->whereDate('tanggal_kembali_rencana', $today);
+        }
+
+        $jadwal = $query->paginate(10)->withQueryString();
+
+        $stats = [
+            'aktif' => Peminjaman::where('status', 'Disetujui')->count(),
+            'hari_ini' => Peminjaman::where('status', 'Disetujui')
+                ->whereDate('tanggal_kembali_rencana', $today)
+                ->count(),
+            'jatuh_tempo' => Peminjaman::where('status', 'Disetujui')
+                ->whereDate('tanggal_kembali_rencana', '<', $today)
+                ->count(),
+            'unit_dipinjam' => Peminjaman::where('status', 'Disetujui')->sum('jumlah_pinjam'),
+        ];
+
+        return view('page.jadwal-pengembalian', compact('jadwal', 'stats'));
+    }
 }

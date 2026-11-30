@@ -103,6 +103,18 @@
 
             <hr>
 
+            @auth
+                <div class="mb-2 small text-white-50">
+                    Login sebagai: <strong class="text-white">{{ Auth::user()->name }}</strong>
+                </div>
+                <form action="{{ route('logout') }}" method="POST" class="mb-3">
+                    @csrf
+                    <button type="submit" class="btn btn-outline-light btn-sm w-100">
+                        Keluar
+                    </button>
+                </form>
+            @endauth
+
             <div class="text-white">
                 <small>© 2026 SEPAK</small>
             </div>
