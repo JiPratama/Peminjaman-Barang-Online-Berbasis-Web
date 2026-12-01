@@ -1,5 +1,63 @@
-
 @extends('Layout.navbar')
+
+@php
+    $db = \Illuminate\Support\Facades\DB::class;
+    $isAdmin = auth()->user()->role === 'admin';
+
+    $base = $db::table('peminjaman')
+        ->whereIn('status', ['Selesai', 'Ditolak']);
+
+    if (!$isAdmin) {
+        $base->where('user_id', auth()->id());
+    }
+
+    $stats = [
+        'total' => (clone $base)->count(),
+        'selesai' => (clone $base)->where('status', 'Selesai')->count(),
+        'ditolak' => (clone $base)->where('status', 'Ditolak')->count(),
+    ];
+
+    $query = $db::table('peminjaman as p')
+        ->join('barangs as b', 'b.id', '=', 'p.barang_id')
+        ->join('users as u', 'u.id', '=', 'p.user_id')
+        ->leftJoin('pengembalian as pg', 'pg.peminjaman_id', '=', 'p.id')
+        ->leftJoin('users as v', 'v.id', '=', 'pg.verified_by')
+        ->whereIn('p.status', ['Selesai', 'Ditolak'])
+        ->select(
+            'p.*',
+            'b.nama_barang',
+            'b.kode_barang',
+            'b.kategori',
+            'u.name as nama_peminjam',
+            'pg.tanggal_kembali_aktual',
+            'pg.kondisi_fisik',
+            'pg.nomor_bast',
+            'pg.catatan_inspeksi',
+            'v.name as nama_verifikator'
+        );
+
+    if (!$isAdmin) {
+        $query->where('p.user_id', auth()->id());
+    }
+
+    if (request('search')) {
+        $search = request('search');
+
+        $query->where(function ($q) use ($search) {
+            $q->where('p.kode_peminjaman', 'like', "%{$search}%")
+              ->orWhere('b.nama_barang', 'like', "%{$search}%")
+              ->orWhere('u.name', 'like', "%{$search}%");
+        });
+    }
+
+    if (request('status')) {
+        $query->where('p.status', request('status'));
+    }
+
+    $riwayats = $query->orderByDesc('p.updated_at')
+        ->paginate(10)
+        ->withQueryString();
+@endphp
 
 @section('navbar')
 @include('Layout.sepak-style')
@@ -8,312 +66,128 @@
 
     <div class="sp-page-head">
         <div>
-            <div class="sp-eyebrow">Peminjaman / Arsip</div>
+            <div class="sp-eyebrow">Peminjaman / Laporan</div>
             <h1 class="sp-title">Riwayat Peminjaman</h1>
-            <p class="sp-subtitle">
-                Lihat catatan peminjaman dan pengembalian barang yang pernah Anda lakukan.
-            </p>
+            <p class="sp-subtitle">Riwayat transaksi peminjaman yang sudah selesai atau ditolak.</p>
         </div>
-
-        <button type="button" class="sp-btn sp-btn-outline">
-            ⇩ Unduh Riwayat
-        </button>
     </div>
 
-    <!-- Filter -->
-    <div class="sp-toolbar">
-
-        <div class="sp-toolbar-group">
-
-            <input class="sp-input sp-search" type="search"
-                placeholder="⌕ Cari barang, kode, atau nomor permohonan...">
-
-            <select class="sp-select" style="width:145px">
-                <option>Semua Kategori</option>
-                <option>Peralatan IT</option>
-                <option>Elektronik</option>
-                <option>Furnitur</option>
-            </select>
-
-            <select class="sp-select" style="width:135px">
-                <option>Periode 2026</option>
-                <option>2025</option>
-                <option>2024</option>
-            </select>
-
-            <select class="sp-select" style="width:135px">
-                <option>Semua Status</option>
-                <option>Tuntas</option>
-                <option>Dibatalkan</option>
-            </select>
-
-        </div>
-
-        <button type="button" class="sp-btn sp-btn-outline">
-            Reset Filter
-        </button>
-
+    <div class="sp-stat-grid">
+        @foreach([
+            ['Total Riwayat', $stats['total']],
+            ['Selesai', $stats['selesai']],
+            ['Ditolak', $stats['ditolak']],
+        ] as $item)
+            <div class="sp-card sp-stat">
+                <div>
+                    <div class="sp-stat-label">{{ $item[0] }}</div>
+                    <div class="sp-stat-value">{{ $item[1] }}</div>
+                    <div class="sp-stat-foot">Data transaksi database</div>
+                </div>
+            </div>
+        @endforeach
     </div>
 
-    <div class="sp-two-col">
+    <div class="sp-card sp-card-pad">
 
-        <!-- Daftar Riwayat -->
-        <div class="d-flex flex-column gap-3">
+        <form method="GET" action="{{ route('peminjaman.riwayat') }}"
+              class="sp-toolbar-group mb-3">
 
-            <!-- Riwayat 1 -->
-            <div class="sp-request-card" style="border-left:4px solid #2e9b65">
+            <input
+                type="search"
+                name="search"
+                class="sp-input sp-search"
+                placeholder="Cari kode, nama barang, atau peminjam..."
+                value="{{ request('search') }}">
 
-                <div class="sp-request-top">
+            <select name="status" class="sp-select" onchange="this.form.submit()">
+                <option value="">Semua Riwayat</option>
+                <option value="Selesai" @selected(request('status') == 'Selesai')>Selesai</option>
+                <option value="Ditolak" @selected(request('status') == 'Ditolak')>Ditolak</option>
+            </select>
 
-                    <div class="d-flex gap-3">
-                        <div class="sp-icon-box" style="width:46px;height:46px;font-size:20px">
-                            ▣
-                        </div>
+            <button class="sp-btn sp-btn-primary">Cari</button>
+            <a href="{{ route('peminjaman.riwayat') }}" class="sp-btn sp-btn-outline">Reset</a>
+        </form>
 
-                        <div>
-                            <div class="sp-item-name">
-                                Sony Alpha A7 III Kit 28–70mm
-                            </div>
-                            <div class="sp-item-code">
-                                REQ-20240408-0508 · Elektronik / Kamera
-                            </div>
-                        </div>
-                    </div>
+        <div class="sp-table-wrap">
+            <table class="sp-table">
+                <thead>
+                    <tr>
+                        <th>Kode Peminjaman</th>
+                        @if($isAdmin)
+                            <th>Peminjam</th>
+                        @endif
+                        <th>Barang</th>
+                        <th>Tanggal Pinjam</th>
+                        <th>Rencana Kembali</th>
+                        <th>Aktual Kembali</th>
+                        <th>Kondisi</th>
+                        <th>Petugas</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
 
-                    <span class="sp-badge sp-badge-green">
-                        Tuntas · Kondisi Baik
-                    </span>
+                <tbody>
+                    @forelse($riwayats as $r)
+                        <tr>
+                            <td><strong>{{ $r->kode_peminjaman }}</strong></td>
 
-                </div>
+                            @if($isAdmin)
+                                <td>{{ $r->nama_peminjam }}</td>
+                            @endif
 
-                <div class="row g-3 mt-2">
+                            <td>
+                                <div class="sp-item-name">{{ $r->nama_barang }}</div>
+                                <div class="sp-item-code">{{ $r->kode_barang }} · {{ $r->kategori }}</div>
+                            </td>
 
-                    <div class="col-md-4">
-                        <div class="sp-small sp-muted">Tanggal Peminjaman</div>
-                        <strong class="sp-small">14 Apr 2024, 15:30 WIB</strong>
-                    </div>
+                            <td>{{ \Carbon\Carbon::parse($r->tanggal_pinjam)->format('d-m-Y') }}</td>
 
-                    <div class="col-md-4">
-                        <div class="sp-small sp-muted">Tanggal Pengembalian</div>
-                        <strong class="sp-small">18 Apr 2024, 10:15 WIB</strong>
-                    </div>
+                            <td>{{ \Carbon\Carbon::parse($r->tanggal_kembali_rencana)->format('d-m-Y') }}</td>
 
-                    <div class="col-md-4">
-                        <div class="sp-small sp-muted">Petugas Penerima</div>
-                        <strong class="sp-small">Budi Santoso</strong>
-                    </div>
+                            <td>
+                                {{ $r->tanggal_kembali_aktual
+                                    ? \Carbon\Carbon::parse($r->tanggal_kembali_aktual)->format('d-m-Y H:i')
+                                    : '-' }}
+                            </td>
 
-                </div>
+                            <td>{{ $r->kondisi_fisik ?: '-' }}</td>
 
-                <div class="d-flex justify-content-between align-items-center mt-3">
-                    <span class="sp-small sp-muted">✓ BAST telah diverifikasi</span>
-                    <button class="sp-btn sp-btn-outline sp-btn-sm" type="button">
-                        Rincian Lagi ↗
-                    </button>
-                </div>
+                            <td>{{ $r->nama_verifikator ?: '-' }}</td>
 
-            </div>
+                            <td>
+                                <span class="sp-badge {{ $r->status == 'Selesai' ? 'sp-badge-green' : 'sp-badge-red' }}">
+                                    {{ $r->status }}
+                                </span>
+                            </td>
+                        </tr>
 
-            <!-- Riwayat 2 -->
-            <div class="sp-request-card" style="border-left:4px solid #2e9b65">
+                        @if($r->catatan_inspeksi)
+                            <tr>
+                                <td colspan="{{ $isAdmin ? 9 : 8 }}">
+                                    <span class="sp-small sp-muted">
+                                        Catatan inspeksi: {{ $r->catatan_inspeksi }}
+                                    </span>
+                                </td>
+                            </tr>
+                        @endif
 
-                <div class="sp-request-top">
-
-                    <div class="d-flex gap-3">
-                        <div class="sp-icon-box" style="width:46px;height:46px;font-size:20px">
-                            ▣
-                        </div>
-
-                        <div>
-                            <div class="sp-item-name">
-                                MacBook Air M2 13.6” 512GB (Midnight)
-                            </div>
-                            <div class="sp-item-code">
-                                REQ-20240321-0432 · Peralatan IT
-                            </div>
-                        </div>
-                    </div>
-
-                    <span class="sp-badge sp-badge-green">
-                        Tuntas · Tepat Waktu
-                    </span>
-
-                </div>
-
-                <div class="row g-3 mt-2">
-
-                    <div class="col-md-4">
-                        <div class="sp-small sp-muted">Tanggal Peminjaman</div>
-                        <strong class="sp-small">21 Mar 2024, 14:15 WIB</strong>
-                    </div>
-
-                    <div class="col-md-4">
-                        <div class="sp-small sp-muted">Tanggal Pengembalian</div>
-                        <strong class="sp-small">25 Mar 2024, 09:30 WIB</strong>
-                    </div>
-
-                    <div class="col-md-4">
-                        <div class="sp-small sp-muted">Petugas Penerima</div>
-                        <strong class="sp-small">Agus Setiawan</strong>
-                    </div>
-
-                </div>
-
-                <div class="d-flex justify-content-between align-items-center mt-3">
-                    <span class="sp-small sp-muted">✓ BAST telah diverifikasi</span>
-                    <button class="sp-btn sp-btn-outline sp-btn-sm" type="button">
-                        Rincian Lagi ↗
-                    </button>
-                </div>
-
-            </div>
-
-            <!-- Riwayat 3 -->
-            <div class="sp-request-card" style="border-left:4px solid #2e9b65">
-
-                <div class="sp-request-top">
-
-                    <div class="d-flex gap-3">
-                        <div class="sp-icon-box" style="width:46px;height:46px;font-size:20px">
-                            ▤
-                        </div>
-
-                        <div>
-                            <div class="sp-item-name">
-                                Proyektor Epson EB-X500
-                            </div>
-                            <div class="sp-item-code">
-                                REQ-20240212-0318 · Elektronik
-                            </div>
-                        </div>
-                    </div>
-
-                    <span class="sp-badge sp-badge-green">
-                        Tuntas · Kondisi Baik
-                    </span>
-
-                </div>
-
-                <div class="row g-3 mt-2">
-
-                    <div class="col-md-4">
-                        <div class="sp-small sp-muted">Tanggal Peminjaman</div>
-                        <strong class="sp-small">12 Feb 2024, 08:00 WIB</strong>
-                    </div>
-
-                    <div class="col-md-4">
-                        <div class="sp-small sp-muted">Tanggal Pengembalian</div>
-                        <strong class="sp-small">13 Feb 2024, 16:00 WIB</strong>
-                    </div>
-
-                    <div class="col-md-4">
-                        <div class="sp-small sp-muted">Petugas Penerima</div>
-                        <strong class="sp-small">Budi Santoso</strong>
-                    </div>
-
-                </div>
-
-                <div class="d-flex justify-content-between align-items-center mt-3">
-                    <span class="sp-small sp-muted">✓ BAST telah diverifikasi</span>
-                    <button class="sp-btn sp-btn-outline sp-btn-sm" type="button">
-                        Rincian Lagi ↗
-                    </button>
-                </div>
-
-            </div>
-
-            <!-- Pagination -->
-            <div class="d-flex justify-content-between align-items-center">
-                <span class="sp-small sp-muted">Menampilkan 3 dari 18 riwayat</span>
-
-                <div class="d-flex gap-1">
-                    <button class="sp-btn sp-btn-outline sp-btn-sm">‹</button>
-                    <button class="sp-btn sp-btn-primary sp-btn-sm">1</button>
-                    <button class="sp-btn sp-btn-outline sp-btn-sm">2</button>
-                    <button class="sp-btn sp-btn-outline sp-btn-sm">›</button>
-                </div>
-            </div>
-
+                    @empty
+                        <tr>
+                            <td colspan="{{ $isAdmin ? 9 : 8 }}" class="text-center py-4 sp-muted">
+                                Belum ada riwayat peminjaman.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
         </div>
 
-        <!-- Informasi Samping -->
-        <div class="d-flex flex-column gap-3">
-
-            <div class="sp-card sp-card-pad">
-
-                <h2 class="sp-card-title">Skor Integritas Peminjaman</h2>
-                <p class="sp-card-note">
-                    Ringkasan kepatuhan pengembalian barang Anda.
-                </p>
-
-                <div class="d-flex align-items-center gap-3 mt-3">
-
-                    <div style="
-                        width:82px;
-                        height:82px;
-                        border-radius:50%;
-                        border:8px solid #d8f1e3;
-                        border-top-color:#2e9b65;
-                        display:grid;
-                        place-items:center;
-                    ">
-                        <strong style="font-size:21px;color:#16834a">96.5</strong>
-                    </div>
-
-                    <div>
-                        <div class="sp-badge sp-badge-green">Sangat Baik</div>
-                        <div class="sp-small sp-muted mt-2">
-                            Berdasarkan ketepatan waktu dan kondisi barang.
-                        </div>
-                    </div>
-
-                </div>
-
-                <hr class="sp-divider">
-
-                <div class="sp-info-row">
-                    <span>Pengembalian tepat waktu</span>
-                    <strong>17 / 18</strong>
-                </div>
-
-                <div class="sp-info-row">
-                    <span>Kondisi barang baik</span>
-                    <strong>18 / 18</strong>
-                </div>
-
-                <div class="sp-info-row">
-                    <span>BAST terverifikasi</span>
-                    <strong>18 / 18</strong>
-                </div>
-
-            </div>
-
-            <div class="sp-card sp-card-pad">
-
-                <h2 class="sp-card-title">Bantuan & Koreksi Data</h2>
-                <p class="sp-card-note">
-                    Temukan ketidaksesuaian pada catatan riwayat peminjaman?
-                </p>
-
-                <div class="p-3 rounded-3 mt-3" style="background:#f4f6fc">
-                    <div class="sp-small fw-bold">Helpdesk Sarpras</div>
-                    <div class="sp-small sp-muted mt-1">
-                        Sampaikan nomor permohonan dan detail data yang perlu diperiksa.
-                    </div>
-                    <div class="sp-small mt-2">
-                        <strong>Ext. 402 / Support</strong>
-                    </div>
-                </div>
-
-                <button class="sp-btn sp-btn-outline w-100 mt-3" type="button">
-                    Hubungi Petugas
-                </button>
-
-            </div>
-
+        <div class="mt-3">
+            {{ $riwayats->links() }}
         </div>
 
     </div>
-
 </div>
 @endsection

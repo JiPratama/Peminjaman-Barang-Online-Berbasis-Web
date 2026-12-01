@@ -1,3 +1,21 @@
+@php
+    $stats = [
+        'total' => \Illuminate\Support\Facades\DB::table('barangs')->sum('jumlah'),
+        'tersedia' => \Illuminate\Support\Facades\DB::table('barangs')->where('status', 'Tersedia')->sum('jumlah'),
+        'penguasaan' => \Illuminate\Support\Facades\DB::table('barangs')->where('status', 'Dalam Penguasaan')->sum('jumlah'),
+        'perlu_cek' => \Illuminate\Support\Facades\DB::table('barangs')
+            ->where(function ($q) {
+                $q->whereIn('status', ['Tidak Tersedia', 'Sedang Diajukan'])
+                  ->orWhere('kondisi', 'Perlu Cek');
+            })->sum('jumlah'),
+    ];
+
+    $recentBarangs = \Illuminate\Support\Facades\DB::table('barangs')
+        ->latest()
+        ->limit(5)
+        ->get();
+@endphp
+
 @extends('Layout.navbar')
 
 @section('navbar')
@@ -9,61 +27,40 @@
         <div>
             <div class="sp-eyebrow">Beranda / Dashboard</div>
             <h1 class="sp-title">Dashboard SEPAK</h1>
-            <p class="sp-subtitle">Selamat datang di SEPAK. Ringkasan ketersediaan aset dan aktivitas inventaris kantor.</p>
+            <p class="sp-subtitle">Ringkasan inventaris dan aktivitas barang kantor.</p>
         </div>
 
         <div class="d-flex flex-wrap gap-2">
-            <a href="{{ route('manajemen-barang.index') }}" class="sp-btn sp-btn-primary">Kelola Barang</a>
+            <a href="{{ route('barang.index') }}" class="sp-btn sp-btn-primary">Kelola Barang</a>
             <a href="{{ url('/formulir-peminjaman') }}" class="sp-btn sp-btn-outline">Form Peminjaman</a>
         </div>
     </div>
 
     <div class="sp-stat-grid">
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">▣</div>
-            <div>
-                <div class="sp-stat-label">Total Barang</div>
-                <div class="sp-stat-value">{{ number_format($stats['total'] ?? 0, 0, ',', '.') }}</div>
-                <div class="sp-stat-foot">Seluruh unit terdaftar</div>
+        @foreach([
+            ['▣', 'Total Barang', $stats['total'], 'Seluruh unit terdaftar'],
+            ['✓', 'Barang Tersedia', $stats['tersedia'], 'Siap untuk dipinjam'],
+            ['↗', 'Dalam Penguasaan', $stats['penguasaan'], 'Sedang digunakan karyawan'],
+            ['⚙', 'Perlu Pemeriksaan', $stats['perlu_cek'], 'Perawatan atau tidak tersedia'],
+        ] as $item)
+            <div class="sp-card sp-stat">
+                <div class="sp-stat-icon">{{ $item[0] }}</div>
+                <div>
+                    <div class="sp-stat-label">{{ $item[1] }}</div>
+                    <div class="sp-stat-value">{{ number_format($item[2], 0, ',', '.') }}</div>
+                    <div class="sp-stat-foot">{{ $item[3] }}</div>
+                </div>
             </div>
-        </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">✓</div>
-            <div>
-                <div class="sp-stat-label">Barang Tersedia</div>
-                <div class="sp-stat-value">{{ number_format($stats['tersedia'] ?? 0, 0, ',', '.') }}</div>
-                <div class="sp-stat-foot">Siap untuk dipinjam</div>
-            </div>
-        </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">↗</div>
-            <div>
-                <div class="sp-stat-label">Dalam Penguasaan</div>
-                <div class="sp-stat-value">{{ number_format($stats['penguasaan'] ?? 0, 0, ',', '.') }}</div>
-                <div class="sp-stat-foot">Sedang digunakan karyawan</div>
-            </div>
-        </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">⚙</div>
-            <div>
-                <div class="sp-stat-label">Perlu Pemeriksaan</div>
-                <div class="sp-stat-value">{{ number_format($stats['perlu_cek'] ?? 0, 0, ',', '.') }}</div>
-                <div class="sp-stat-foot">Perawatan atau tidak tersedia</div>
-            </div>
-        </div>
+        @endforeach
     </div>
 
-    <!-- Barang Terbaru -->
     <div class="sp-card sp-card-pad">
         <div class="sp-toolbar">
             <div>
                 <h2 class="sp-card-title">Barang Terbaru Terdaftar</h2>
-                <p class="sp-card-note">5 aset terakhir yang ditambahkan ke sistem inventaris.</p>
+                <p class="sp-card-note">Lima aset terakhir yang masuk ke database.</p>
             </div>
-            <a href="{{ route('manajemen-barang.index') }}" class="sp-btn sp-btn-outline sp-btn-sm">Lihat Semua</a>
+            <a href="{{ route('barang.index') }}" class="sp-btn sp-btn-outline sp-btn-sm">Lihat Semua</a>
         </div>
 
         <div class="sp-table-wrap">
@@ -74,21 +71,23 @@
                         <th>Nama Barang</th>
                         <th>Kategori</th>
                         <th>Jumlah</th>
+                        <th>Kondisi</th>
                         <th>Status</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @forelse ($recentBarangs as $barang)
+                    @forelse($recentBarangs as $barang)
                         <tr>
                             <td><strong>{{ $barang->kode_barang }}</strong></td>
                             <td>{{ $barang->nama_barang }}</td>
                             <td>{{ $barang->kategori }}</td>
-                            <td>{{ $barang->jumlah }} Unit</td>
-                            <td>{{ $barang->status }}</td>
+                            <td>{{ $barang->jumlah }} unit</td>
+                            <td>{{ $barang->kondisi }}</td>
+                            <td><span class="sp-badge sp-badge-blue">{{ $barang->status }}</span></td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5" class="text-center py-4 sp-muted">
+                            <td colspan="6" class="text-center py-4 sp-muted">
                                 Belum ada data barang di database.
                             </td>
                         </tr>

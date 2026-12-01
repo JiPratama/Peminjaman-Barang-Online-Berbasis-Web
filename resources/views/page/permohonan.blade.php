@@ -1,5 +1,38 @@
-
 @extends('Layout.navbar')
+
+@php
+    $db = \Illuminate\Support\Facades\DB::class;
+    $uid = auth()->id();
+
+    $stats = [
+        'total' => $db::table('peminjaman')->where('user_id', $uid)->count(),
+        'menunggu' => $db::table('peminjaman')->where('user_id', $uid)->where('status', 'Menunggu')->count(),
+        'disetujui' => $db::table('peminjaman')->where('user_id', $uid)->whereIn('status', ['Disetujui', 'Dipinjam'])->count(),
+        'selesai' => $db::table('peminjaman')->where('user_id', $uid)->where('status', 'Selesai')->count(),
+    ];
+
+    $query = $db::table('peminjaman as p')
+        ->join('barangs as b', 'b.id', '=', 'p.barang_id')
+        ->where('p.user_id', $uid)
+        ->select('p.*', 'b.nama_barang', 'b.kode_barang', 'b.kategori');
+
+    if (request('search')) {
+        $search = request('search');
+
+        $query->where(function ($q) use ($search) {
+            $q->where('p.kode_peminjaman', 'like', "%{$search}%")
+              ->orWhere('b.nama_barang', 'like', "%{$search}%");
+        });
+    }
+
+    if (request('status')) {
+        $query->where('p.status', request('status'));
+    }
+
+    $peminjamans = $query->orderByDesc('p.created_at')
+        ->paginate(8)
+        ->withQueryString();
+@endphp
 
 @section('navbar')
 @include('Layout.sepak-style')
@@ -10,306 +43,112 @@
         <div>
             <div class="sp-eyebrow">Peminjaman / Permohonan</div>
             <h1 class="sp-title">Permohonan Peminjaman</h1>
-            <p class="sp-subtitle">
-                Pantau proses permohonan barang dan lihat pembaruan status dari Petugas Aset.
-            </p>
+            <p class="sp-subtitle">Pantau status semua pengajuan peminjaman Anda.</p>
         </div>
 
         <a href="{{ url('/formulir-peminjaman') }}" class="sp-btn sp-btn-primary">
-            ＋ Buat Permohonan
+            + Buat Permohonan
         </a>
     </div>
 
-    <!-- Statistik -->
+    @if(session('success'))
+        <div class="alert alert-success">{{ session('success') }}</div>
+    @endif
+
     <div class="sp-stat-grid">
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">◷</div>
-            <div>
-                <div class="sp-stat-label">Menunggu Persetujuan</div>
-                <div class="sp-stat-value">02</div>
-                <div class="sp-stat-foot">Menanti verifikasi petugas</div>
+        @foreach([
+            ['Menunggu Persetujuan', $stats['menunggu']],
+            ['Disetujui / Dipinjam', $stats['disetujui']],
+            ['Selesai', $stats['selesai']],
+            ['Total Permohonan', $stats['total']],
+        ] as $item)
+            <div class="sp-card sp-stat">
+                <div>
+                    <div class="sp-stat-label">{{ $item[0] }}</div>
+                    <div class="sp-stat-value">{{ $item[1] }}</div>
+                    <div class="sp-stat-foot">Berdasarkan database</div>
+                </div>
             </div>
-        </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">↻</div>
-            <div>
-                <div class="sp-stat-label">Sedang Diproses</div>
-                <div class="sp-stat-value">01</div>
-                <div class="sp-stat-foot">Dalam tahap pemeriksaan</div>
-            </div>
-        </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">✓</div>
-            <div>
-                <div class="sp-stat-label">Disetujui</div>
-                <div class="sp-stat-value">07</div>
-                <div class="sp-stat-foot">Siap atau sudah diambil</div>
-            </div>
-        </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">▤</div>
-            <div>
-                <div class="sp-stat-label">Total Permohonan</div>
-                <div class="sp-stat-value">10</div>
-                <div class="sp-stat-foot">Seluruh periode</div>
-            </div>
-        </div>
-
+        @endforeach
     </div>
 
-    <!-- Filter -->
-    <div class="sp-toolbar">
+    <div class="sp-card sp-card-pad">
 
-        <div class="sp-toolbar-group">
-            <button type="button" class="sp-btn sp-btn-primary">
-                Semua Permohonan (10)
-            </button>
+        <form method="GET" action="{{ route('peminjaman.permohonan') }}"
+              class="sp-toolbar-group mb-3">
 
-            <button type="button" class="sp-btn sp-btn-outline">
-                Menunggu (2)
-            </button>
+            <input
+                type="search"
+                name="search"
+                class="sp-input sp-search"
+                placeholder="Cari nomor atau nama barang..."
+                value="{{ request('search') }}">
 
-            <button type="button" class="sp-btn sp-btn-outline">
-                Diproses (1)
-            </button>
-
-            <button type="button" class="sp-btn sp-btn-outline">
-                Selesai (7)
-            </button>
-        </div>
-
-        <div class="sp-toolbar-group">
-            <input class="sp-input sp-search" type="search"
-                placeholder="⌕ Cari barang atau nomor pengajuan...">
-
-            <select class="sp-select" style="width:140px">
-                <option>Urutan Terbaru</option>
-                <option>Urutan Terlama</option>
+            <select name="status" class="sp-select" onchange="this.form.submit()">
+                <option value="">Semua Status</option>
+                @foreach(['Menunggu', 'Disetujui', 'Dipinjam', 'Ditolak', 'Selesai', 'Terlambat'] as $status)
+                    <option value="{{ $status }}" @selected(request('status') == $status)>
+                        {{ $status }}
+                    </option>
+                @endforeach
             </select>
+
+            <button class="sp-btn sp-btn-primary">Cari</button>
+            <a href="{{ route('peminjaman.permohonan') }}" class="sp-btn sp-btn-outline">Reset</a>
+        </form>
+
+        <div class="sp-table-wrap">
+            <table class="sp-table">
+                <thead>
+                    <tr>
+                        <th>Kode Permohonan</th>
+                        <th>Nama Barang</th>
+                        <th>Jumlah</th>
+                        <th>Tanggal Pinjam</th>
+                        <th>Tanggal Kembali</th>
+                        <th>Keperluan</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @forelse($peminjamans as $p)
+                        @php
+                            $badge = match($p->status) {
+                                'Disetujui', 'Dipinjam', 'Selesai' => 'sp-badge-green',
+                                'Menunggu' => 'sp-badge-yellow',
+                                'Terlambat', 'Ditolak' => 'sp-badge-red',
+                                default => 'sp-badge-gray',
+                            };
+                        @endphp
+
+                        <tr>
+                            <td><strong>{{ $p->kode_peminjaman }}</strong></td>
+                            <td>
+                                <div class="sp-item-name">{{ $p->nama_barang }}</div>
+                                <div class="sp-item-code">{{ $p->kode_barang }} · {{ $p->kategori }}</div>
+                            </td>
+                            <td>{{ $p->jumlah }} unit</td>
+                            <td>{{ \Carbon\Carbon::parse($p->tanggal_pinjam)->format('d-m-Y') }}</td>
+                            <td>{{ \Carbon\Carbon::parse($p->tanggal_kembali_rencana)->format('d-m-Y') }}</td>
+                            <td>{{ \Illuminate\Support\Str::limit($p->keperluan, 45) }}</td>
+                            <td><span class="sp-badge {{ $badge }}">{{ $p->status }}</span></td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="7" class="text-center py-4 sp-muted">
+                                Belum ada permohonan peminjaman.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        <div class="mt-3">
+            {{ $peminjamans->links() }}
         </div>
 
     </div>
-
-    <div class="sp-two-col">
-
-        <!-- Daftar Permohonan -->
-        <div class="d-flex flex-column gap-3">
-
-            <div class="sp-request-card" style="border-left:4px solid #d9a441">
-
-                <div class="sp-request-top">
-                    <div>
-                        <div class="sp-item-code">
-                            REQ-20261124-0086 · Diajukan 24 Nov 2026, 09:42 WIB
-                        </div>
-
-                        <div class="sp-item-name mt-1">
-                            Apple MacBook Pro 15” · 1 Unit
-                        </div>
-
-                        <div class="sp-small sp-muted mt-1">
-                            Peralatan IT · AST-00124
-                        </div>
-                    </div>
-
-                    <span class="sp-badge sp-badge-yellow">
-                        Menunggu Persetujuan
-                    </span>
-                </div>
-
-                <div class="sp-request-meta">
-                    <span>▦ 25 Nov – 29 Nov 2026</span>
-                    <span>◷ 5 hari kalender</span>
-                    <span>⌖ Gudang Sarpras 02</span>
-                </div>
-
-                <div class="sp-timeline">
-                    <span class="done"></span>
-                    <span></span>
-                    <span></span>
-                    <span></span>
-                </div>
-
-                <div class="d-flex justify-content-between sp-small sp-muted mt-2">
-                    <span>Pengajuan dikirim</span>
-                    <span>Verifikasi petugas</span>
-                    <span>Persetujuan</span>
-                    <span>Pengambilan</span>
-                </div>
-
-                <div class="d-flex justify-content-end mt-3">
-                    <button class="sp-btn sp-btn-outline sp-btn-sm" type="button">
-                        Lihat Detail →
-                    </button>
-                </div>
-
-            </div>
-
-            <div class="sp-request-card" style="border-left:4px solid #4b78d1">
-
-                <div class="sp-request-top">
-                    <div>
-                        <div class="sp-item-code">
-                            REQ-20261123-0081 · Diajukan 23 Nov 2026, 15:30 WIB
-                        </div>
-
-                        <div class="sp-item-name mt-1">
-                            Kamera Canon EOS 80D · 1 Unit
-                        </div>
-
-                        <div class="sp-small sp-muted mt-1">
-                            Elektronik · AST-00127
-                        </div>
-                    </div>
-
-                    <span class="sp-badge sp-badge-blue">
-                        Dalam Verifikasi
-                    </span>
-                </div>
-
-                <div class="sp-request-meta">
-                    <span>▦ 27 Nov – 28 Nov 2026</span>
-                    <span>◷ 2 hari kalender</span>
-                    <span>⌖ Ruang Administrasi</span>
-                </div>
-
-                <div class="sp-timeline">
-                    <span class="done"></span>
-                    <span class="done"></span>
-                    <span></span>
-                    <span></span>
-                </div>
-
-                <div class="d-flex justify-content-between sp-small sp-muted mt-2">
-                    <span>Pengajuan dikirim</span>
-                    <span>Verifikasi petugas</span>
-                    <span>Persetujuan</span>
-                    <span>Pengambilan</span>
-                </div>
-
-                <div class="d-flex justify-content-end mt-3">
-                    <button class="sp-btn sp-btn-outline sp-btn-sm" type="button">
-                        Lihat Detail →
-                    </button>
-                </div>
-
-            </div>
-
-            <div class="sp-request-card" style="border-left:4px solid #2e9b65">
-
-                <div class="sp-request-top">
-                    <div>
-                        <div class="sp-item-code">
-                            REQ-20261118-0072 · Diajukan 18 Nov 2026, 10:05 WIB
-                        </div>
-
-                        <div class="sp-item-name mt-1">
-                            Apple iPad 9th Gen · 1 Unit
-                        </div>
-
-                        <div class="sp-small sp-muted mt-1">
-                            Peralatan IT · AST-00125
-                        </div>
-                    </div>
-
-                    <span class="sp-badge sp-badge-green">Disetujui</span>
-                </div>
-
-                <div class="sp-request-meta">
-                    <span>▦ 19 Nov – 21 Nov 2026</span>
-                    <span>◷ 3 hari kalender</span>
-                    <span>Petugas: Budi Santoso</span>
-                </div>
-
-                <div class="sp-timeline">
-                    <span class="done"></span>
-                    <span class="done"></span>
-                    <span class="done"></span>
-                    <span class="done"></span>
-                </div>
-
-                <div class="d-flex justify-content-end mt-3">
-                    <button class="sp-btn sp-btn-outline sp-btn-sm" type="button">
-                        Lihat Detail →
-                    </button>
-                </div>
-
-            </div>
-
-        </div>
-
-        <!-- SOP -->
-        <div class="sp-card sp-card-pad">
-
-            <h2 class="sp-card-title">SOP Alur Persetujuan</h2>
-            <p class="sp-card-note mb-3">
-                Tahapan pemrosesan permohonan peminjaman.
-            </p>
-
-            <div class="sp-step">
-                <div class="sp-step-number">1</div>
-                <div>
-                    <div class="sp-step-title">Pengajuan oleh Karyawan</div>
-                    <div class="sp-step-text">
-                        Karyawan mengisi formulir, memilih barang, dan menentukan rentang waktu.
-                    </div>
-                </div>
-            </div>
-
-            <div class="sp-step">
-                <div class="sp-step-number">2</div>
-                <div>
-                    <div class="sp-step-title">Pengecekan Ketersediaan</div>
-                    <div class="sp-step-text">
-                        Petugas memeriksa stok, kondisi barang, dan jadwal penggunaan.
-                    </div>
-                </div>
-            </div>
-
-            <div class="sp-step">
-                <div class="sp-step-number">3</div>
-                <div>
-                    <div class="sp-step-title">Validasi Kuota Pinjaman</div>
-                    <div class="sp-step-text">
-                        Sistem memeriksa batas jumlah unit aktif milik karyawan.
-                    </div>
-                </div>
-            </div>
-
-            <div class="sp-step">
-                <div class="sp-step-number">4</div>
-                <div>
-                    <div class="sp-step-title">Persetujuan Petugas Aset</div>
-                    <div class="sp-step-text">
-                        Petugas menyetujui, menolak, atau meminta klarifikasi.
-                    </div>
-                </div>
-            </div>
-
-            <div class="sp-step">
-                <div class="sp-step-number">5</div>
-                <div>
-                    <div class="sp-step-title">Pengambilan Barang</div>
-                    <div class="sp-step-text">
-                        Karyawan menerima barang sesuai jadwal dan lokasi penyerahan.
-                    </div>
-                </div>
-            </div>
-
-            <div class="mt-3 p-3 rounded-3" style="background:#f4f6fc">
-                <div class="sp-small fw-bold">Informasi</div>
-                <div class="sp-small sp-muted mt-1">
-                    Perubahan status permohonan dapat dipantau melalui halaman ini.
-                </div>
-            </div>
-
-        </div>
-
-    </div>
-
 </div>
 @endsection

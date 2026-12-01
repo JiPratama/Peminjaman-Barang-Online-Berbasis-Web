@@ -1,3 +1,47 @@
+@php
+    $db = \Illuminate\Support\Facades\DB::class;
+
+    $query = $db::table('barangs');
+
+    if (request('search')) {
+        $search = request('search');
+
+        $query->where(function ($q) use ($search) {
+            $q->where('nama_barang', 'like', "%{$search}%")
+              ->orWhere('kode_barang', 'like', "%{$search}%")
+              ->orWhere('nomor_seri', 'like', "%{$search}%");
+        });
+    }
+
+    if (request('kategori')) {
+        $query->where('kategori', request('kategori'));
+    }
+
+    if (request('status')) {
+        $query->where('status', request('status'));
+    }
+
+    $barangs = $query->orderByDesc('created_at')->paginate(10)->withQueryString();
+
+    $kategoriList = $db::table('kategori')
+        ->pluck('nama_kategori')
+        ->merge($db::table('barangs')->distinct()->pluck('kategori'))
+        ->filter()
+        ->unique()
+        ->values();
+
+    $stats = [
+        'total' => $db::table('barangs')->sum('jumlah'),
+        'tersedia' => $db::table('barangs')->where('status', 'Tersedia')->sum('jumlah'),
+        'penguasaan' => $db::table('barangs')->where('status', 'Dalam Penguasaan')->sum('jumlah'),
+        'perlu_cek' => $db::table('barangs')
+            ->where(function ($q) {
+                $q->whereIn('status', ['Tidak Tersedia', 'Sedang Diajukan'])
+                  ->orWhere('kondisi', 'Perlu Cek');
+            })->sum('jumlah'),
+    ];
+@endphp
+
 @extends('Layout.navbar')
 
 @section('navbar')
@@ -9,102 +53,85 @@
         <div>
             <div class="sp-eyebrow">Inventaris / Manajemen Barang</div>
             <h1 class="sp-title">Manajemen Barang</h1>
-            <p class="sp-subtitle">Kelola data inventaris, jumlah, kondisi fisik, dan ketersediaan aset kantor.</p>
-        </div>
-
-        <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="sp-btn sp-btn-outline">⇩ Export Data</button>
-            <button type="button" class="sp-btn sp-btn-primary" onclick="openTambahBarangModal()">＋ Tambah Barang</button>
+            <p class="sp-subtitle">Data inventaris yang tersimpan dalam database.</p>
         </div>
     </div>
 
-    @if (session('success'))
-        <div class="alert alert-success mb-3">{{ session('success') }}</div>
+    @if(session('success'))
+        <div class="alert alert-success">{{ session('success') }}</div>
     @endif
 
-    @if ($errors->any())
-        <div class="alert alert-danger mb-3">
-            <strong>Gagal menyimpan data barang:</strong>
-            <ul class="mb-0 mt-1">
-                @foreach ($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
+    @if(session('error'))
+        <div class="alert alert-danger">{{ session('error') }}</div>
+    @endif
+
+    @if($errors->any())
+        <div class="alert alert-danger">
+            @foreach($errors->all() as $error)
+                <div>{{ $error }}</div>
+            @endforeach
         </div>
     @endif
 
-    <!-- Statistik -->
     <div class="sp-stat-grid">
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">▣</div>
-            <div>
-                <div class="sp-stat-label">Total Barang</div>
-                <div class="sp-stat-value">{{ number_format($stats['total'] ?? 0, 0, ',', '.') }}</div>
-                <div class="sp-stat-foot">Seluruh aset terdaftar</div>
+        @foreach([
+            ['Total Barang', $stats['total']],
+            ['Barang Tersedia', $stats['tersedia']],
+            ['Dalam Penguasaan', $stats['penguasaan']],
+            ['Perlu Pemeriksaan', $stats['perlu_cek']],
+        ] as $item)
+            <div class="sp-card sp-stat">
+                <div>
+                    <div class="sp-stat-label">{{ $item[0] }}</div>
+                    <div class="sp-stat-value">{{ number_format($item[1], 0, ',', '.') }}</div>
+                    <div class="sp-stat-foot">Data inventaris database</div>
+                </div>
             </div>
-        </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">✓</div>
-            <div>
-                <div class="sp-stat-label">Barang Tersedia</div>
-                <div class="sp-stat-value">{{ number_format($stats['tersedia'] ?? 0, 0, ',', '.') }}</div>
-                <div class="sp-stat-foot">Siap untuk dipinjam</div>
-            </div>
-        </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">↗</div>
-            <div>
-                <div class="sp-stat-label">Dalam Penguasaan</div>
-                <div class="sp-stat-value">{{ number_format($stats['penguasaan'] ?? 0, 0, ',', '.') }}</div>
-                <div class="sp-stat-foot">Sedang digunakan karyawan</div>
-            </div>
-        </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">⚙</div>
-            <div>
-                <div class="sp-stat-label">Perlu Pemeriksaan</div>
-                <div class="sp-stat-value">{{ number_format($stats['perlu_cek'] ?? 0, 0, ',', '.') }}</div>
-                <div class="sp-stat-foot">Perawatan atau tidak tersedia</div>
-            </div>
-        </div>
+        @endforeach
     </div>
 
-    <!-- Tabel Inventaris -->
     <div class="sp-card sp-card-pad">
 
         <div class="sp-toolbar">
             <div>
                 <h2 class="sp-card-title">Daftar Inventaris</h2>
-                <p class="sp-card-note">Data aset kantor beserta kode, kategori, kuantitas, dan statusnya.</p>
+                <p class="sp-card-note">Cari dan filter barang berdasarkan kategori atau status.</p>
             </div>
 
-            <form method="GET" action="{{ route('manajemen-barang.index') }}" class="sp-toolbar-group">
-                <input
-                    class="sp-input sp-search"
-                    type="search"
-                    name="search"
-                    value="{{ request('search') }}"
-                    placeholder="⌕ Cari nama, kode, atau nomor seri...">
-
-                <select class="sp-select" name="kategori" style="width:150px" onchange="this.form.submit()">
-                    <option value="">Semua Kategori</option>
-                    <option value="Peralatan IT" @selected(request('kategori') === 'Peralatan IT')>Peralatan IT</option>
-                    <option value="Elektronik" @selected(request('kategori') === 'Elektronik')>Elektronik</option>
-                    <option value="Furnitur" @selected(request('kategori') === 'Furnitur')>Furnitur</option>
-                </select>
-
-                <select class="sp-select" name="status" style="width:145px" onchange="this.form.submit()">
-                    <option value="">Semua Status</option>
-                    <option value="Tersedia" @selected(request('status') === 'Tersedia')>Tersedia</option>
-                    <option value="Tidak Tersedia" @selected(request('status') === 'Tidak Tersedia')>Tidak Tersedia</option>
-                    <option value="Dalam Penguasaan" @selected(request('status') === 'Dalam Penguasaan')>Dalam Penguasaan</option>
-                    <option value="Sedang Diajukan" @selected(request('status') === 'Sedang Diajukan')>Sedang Diajukan</option>
-                </select>
-            </form>
+            <button type="button" class="sp-btn sp-btn-primary" onclick="openTambahBarangModal()">
+                + Tambah Barang
+            </button>
         </div>
+
+        <form method="GET" action="{{ route('barang.index') }}" class="sp-toolbar-group mb-3">
+            <input
+                class="sp-input sp-search"
+                type="search"
+                name="search"
+                value="{{ request('search') }}"
+                placeholder="Cari nama, kode, atau nomor seri...">
+
+            <select class="sp-select" name="kategori" onchange="this.form.submit()">
+                <option value="">Semua Kategori</option>
+                @foreach($kategoriList as $kategori)
+                    <option value="{{ $kategori }}" @selected(request('kategori') == $kategori)>
+                        {{ $kategori }}
+                    </option>
+                @endforeach
+            </select>
+
+            <select class="sp-select" name="status" onchange="this.form.submit()">
+                <option value="">Semua Status</option>
+                @foreach(['Tersedia', 'Dalam Penguasaan', 'Sedang Diajukan', 'Tidak Tersedia'] as $status)
+                    <option value="{{ $status }}" @selected(request('status') == $status)>
+                        {{ $status }}
+                    </option>
+                @endforeach
+            </select>
+
+            <button class="sp-btn sp-btn-primary" type="submit">Cari</button>
+            <a href="{{ route('barang.index') }}" class="sp-btn sp-btn-outline">Reset</a>
+        </form>
 
         <div class="sp-table-wrap">
             <table class="sp-table">
@@ -115,65 +142,66 @@
                         <th>Kategori</th>
                         <th>Jumlah</th>
                         <th>Kondisi</th>
-                        <th>Status Ketersediaan</th>
+                        <th>Status</th>
                         <th>Tanggal Terdaftar</th>
                         <th>Aksi</th>
                     </tr>
                 </thead>
 
                 <tbody>
-                    @forelse ($barangs as $barang)
+                    @forelse($barangs as $barang)
                         <tr>
                             <td>
                                 <strong>{{ $barang->kode_barang }}</strong>
                                 <div class="sp-item-code">SN: {{ $barang->nomor_seri ?: '-' }}</div>
                             </td>
+
                             <td>
                                 <div class="sp-item-name">{{ $barang->nama_barang }}</div>
                                 <div class="sp-item-code">{{ $barang->deskripsi ?: '-' }}</div>
                             </td>
+
                             <td>{{ $barang->kategori }}</td>
-                            <td>{{ $barang->jumlah }} Unit</td>
-                            <td>
-                                <span class="sp-badge {{ $barang->kondisi === 'Baik' ? 'sp-badge-green' : 'sp-badge-yellow' }}">
-                                    ● {{ $barang->kondisi }}
-                                </span>
-                            </td>
+                            <td>{{ $barang->jumlah }} unit</td>
+                            <td>{{ $barang->kondisi }}</td>
+
                             <td>
                                 @php
-                                    $badgeClass = match ($barang->status) {
+                                    $badge = match($barang->status) {
                                         'Tersedia' => 'sp-badge-green',
                                         'Dalam Penguasaan' => 'sp-badge-blue',
                                         'Sedang Diajukan' => 'sp-badge-yellow',
                                         default => 'sp-badge-red',
                                     };
                                 @endphp
-                                <span class="sp-badge {{ $badgeClass }}">{{ $barang->status }}</span>
+                                <span class="sp-badge {{ $badge }}">{{ $barang->status }}</span>
                             </td>
-                            <td>{{ $barang->created_at?->format('d M Y') ?? '-' }}</td>
-                            <td class="text-nowrap">
+
+                            <td>{{ \Carbon\Carbon::parse($barang->created_at)->format('d-m-Y') }}</td>
+
+                            <td>
                                 <button
                                     type="button"
                                     class="sp-btn sp-btn-outline sp-btn-sm"
                                     data-barang='@json($barang)'
-                                    onclick="openDetailBarangModal(this)">
-                                    Detail / Edit
+                                    onclick="editBarang(this)">
+                                    Edit
                                 </button>
 
-                                <form method="POST"
-                                      action="{{ route('manajemen-barang.destroy', $barang) }}"
+                                <form action="{{ route('barang.destroy', $barang->id) }}"
+                                      method="POST"
                                       class="d-inline"
-                                      onsubmit="return confirm('Yakin ingin menghapus barang {{ $barang->nama_barang }}?')">
+                                      onsubmit="return confirm('Hapus barang ini?')">
                                     @csrf
                                     @method('DELETE')
-                                    <button type="submit" class="sp-btn sp-btn-outline sp-btn-sm">Hapus</button>
+                                    <button class="sp-btn sp-btn-danger sp-btn-sm" type="submit">Hapus</button>
                                 </form>
                             </td>
                         </tr>
                     @empty
                         <tr>
                             <td colspan="8" class="text-center py-4 sp-muted">
-                                Belum ada data barang yang cocok atau tersimpan di database.
+                                Data barang tidak ditemukan.
                             </td>
                         </tr>
                     @endforelse
@@ -181,170 +209,114 @@
             </table>
         </div>
 
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
-            <span class="sp-small sp-muted">
-                Menampilkan {{ $barangs->count() }} dari {{ number_format($stats['total'] ?? 0, 0, ',', '.') }} barang
-            </span>
-
-            @if ($barangs->hasPages())
-                <div>
-                    {{ $barangs->links() }}
-                </div>
-            @endif
+        <div class="mt-3">
+            {{ $barangs->links() }}
         </div>
     </div>
 
 </div>
 
-<!-- Modal Tambah Barang -->
-<div id="tambahBarangModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.5); z-index:1050; align-items:center; justify-content:center; padding:16px;">
-    <div class="sp-card sp-card-pad" style="width:100%; max-width:540px; max-height:90vh; overflow-y:auto;">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <div>
-                <h2 class="sp-card-title mb-0">Tambah Barang Baru</h2>
-                <p class="sp-card-note mb-0">Isi detail aset untuk menyimpannya ke database inventaris.</p>
-            </div>
-            <button type="button" class="sp-btn sp-btn-outline sp-btn-sm" onclick="closeTambahBarangModal()">✕</button>
-        </div>
+<!-- Modal Tambah -->
+<div id="modalTambah" style="display:none;position:fixed;inset:0;background:#0008;z-index:9999;align-items:center;justify-content:center;padding:15px">
+    <div class="sp-card sp-card-pad" style="width:100%;max-width:550px;max-height:90vh;overflow:auto">
+        <h2 class="sp-card-title">Tambah Barang</h2>
 
-        <form method="POST" action="{{ route('manajemen-barang.store') }}">
+        <form method="POST" action="{{ route('barang.store') }}">
             @csrf
 
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Kode Barang *</label>
-                    <input type="text" name="kode_barang" class="sp-input w-100" value="{{ old('kode_barang') }}" placeholder="Contoh: AST-00130" required>
-                </div>
+            <label class="sp-label">Kode Barang</label>
+            <input class="sp-input w-100 mb-2" name="kode_barang" required>
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Nomor Seri</label>
-                    <input type="text" name="nomor_seri" class="sp-input w-100" value="{{ old('nomor_seri') }}" placeholder="Contoh: SN-998877">
-                </div>
+            <label class="sp-label">Nomor Seri</label>
+            <input class="sp-input w-100 mb-2" name="nomor_seri">
 
-                <div class="col-12">
-                    <label class="form-label sp-small">Nama Barang *</label>
-                    <input type="text" name="nama_barang" class="sp-input w-100" value="{{ old('nama_barang') }}" placeholder="Contoh: Monitor Dell 24 Inch" required>
-                </div>
+            <label class="sp-label">Nama Barang</label>
+            <input class="sp-input w-100 mb-2" name="nama_barang" required>
 
-                <div class="col-12">
-                    <label class="form-label sp-small">Deskripsi / Spesifikasi</label>
-                    <input type="text" name="deskripsi" class="sp-input w-100" value="{{ old('deskripsi') }}" placeholder="Contoh: IPS Full HD · HDMI & DisplayPort">
-                </div>
+            <label class="sp-label">Deskripsi</label>
+            <input class="sp-input w-100 mb-2" name="deskripsi">
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Kategori *</label>
-                    <select name="kategori" class="sp-select w-100" required>
-                        <option value="Peralatan IT" @selected(old('kategori') === 'Peralatan IT')>Peralatan IT</option>
-                        <option value="Elektronik" @selected(old('kategori') === 'Elektronik')>Elektronik</option>
-                        <option value="Furnitur" @selected(old('kategori') === 'Furnitur')>Furnitur</option>
-                    </select>
-                </div>
+            <label class="sp-label">Kategori</label>
+            <select class="sp-select w-100 mb-2" name="kategori" required>
+                @foreach($kategoriList as $kategori)
+                    <option value="{{ $kategori }}">{{ $kategori }}</option>
+                @endforeach
+            </select>
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Jumlah (Unit) *</label>
-                    <input type="number" name="jumlah" class="sp-input w-100" value="{{ old('jumlah', 1) }}" min="0" required>
-                </div>
+            <label class="sp-label">Jumlah</label>
+            <input class="sp-input w-100 mb-2" type="number" name="jumlah" min="0" value="1" required>
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Kondisi *</label>
-                    <select name="kondisi" class="sp-select w-100" required>
-                        <option value="Baik" @selected(old('kondisi', 'Baik') === 'Baik')>Baik</option>
-                        <option value="Perlu Cek" @selected(old('kondisi') === 'Perlu Cek')>Perlu Cek</option>
-                        <option value="Rusak" @selected(old('kondisi') === 'Rusak')>Rusak</option>
-                    </select>
-                </div>
+            <label class="sp-label">Kondisi</label>
+            <select class="sp-select w-100 mb-2" name="kondisi" required>
+                <option>Baik</option>
+                <option>Perlu Cek</option>
+                <option>Rusak</option>
+            </select>
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Status Ketersediaan *</label>
-                    <select name="status" class="sp-select w-100" required>
-                        <option value="Tersedia" @selected(old('status', 'Tersedia') === 'Tersedia')>Tersedia</option>
-                        <option value="Dalam Penguasaan" @selected(old('status') === 'Dalam Penguasaan')>Dalam Penguasaan</option>
-                        <option value="Sedang Diajukan" @selected(old('status') === 'Sedang Diajukan')>Sedang Diajukan</option>
-                        <option value="Tidak Tersedia" @selected(old('status') === 'Tidak Tersedia')>Tidak Tersedia</option>
-                    </select>
-                </div>
-            </div>
+            <label class="sp-label">Status</label>
+            <select class="sp-select w-100 mb-3" name="status" required>
+                <option>Tersedia</option>
+                <option>Dalam Penguasaan</option>
+                <option>Sedang Diajukan</option>
+                <option>Tidak Tersedia</option>
+            </select>
 
-            <div class="d-flex justify-content-end gap-2 mt-4">
-                <button type="button" class="sp-btn sp-btn-outline" onclick="closeTambahBarangModal()">Batal</button>
-                <button type="submit" class="sp-btn sp-btn-primary">Simpan Barang</button>
+            <div class="d-flex justify-content-end gap-2">
+                <button type="button" class="sp-btn sp-btn-outline" onclick="document.getElementById('modalTambah').style.display='none'">Batal</button>
+                <button type="submit" class="sp-btn sp-btn-primary">Simpan</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Modal Detail / Edit Barang -->
-<div id="detailBarangModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.5); z-index:1050; align-items:center; justify-content:center; padding:16px;">
-    <div class="sp-card sp-card-pad" style="width:100%; max-width:540px; max-height:90vh; overflow-y:auto;">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <div>
-                <h2 class="sp-card-title mb-0">Detail & Edit Barang</h2>
-                <p class="sp-card-note mb-0">Perbarui informasi inventaris lalu klik Simpan Perubahan.</p>
-            </div>
-            <button type="button" class="sp-btn sp-btn-outline sp-btn-sm" onclick="closeDetailBarangModal()">✕</button>
-        </div>
+<!-- Modal Edit -->
+<div id="modalEdit" style="display:none;position:fixed;inset:0;background:#0008;z-index:9999;align-items:center;justify-content:center;padding:15px">
+    <div class="sp-card sp-card-pad" style="width:100%;max-width:550px">
+        <h2 class="sp-card-title">Edit Barang</h2>
 
-        <form id="editBarangForm" method="POST" action="">
+        <form id="formEdit" method="POST">
             @csrf
             @method('PUT')
 
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Kode Barang *</label>
-                    <input type="text" id="edit_kode_barang" name="kode_barang" class="sp-input w-100" required>
-                </div>
+            <label class="sp-label">Kode Barang</label>
+            <input id="e_kode" class="sp-input w-100 mb-2" name="kode_barang" required>
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Nomor Seri</label>
-                    <input type="text" id="edit_nomor_seri" name="nomor_seri" class="sp-input w-100">
-                </div>
+            <label class="sp-label">Nomor Seri</label>
+            <input id="e_seri" class="sp-input w-100 mb-2" name="nomor_seri">
 
-                <div class="col-12">
-                    <label class="form-label sp-small">Nama Barang *</label>
-                    <input type="text" id="edit_nama_barang" name="nama_barang" class="sp-input w-100" required>
-                </div>
+            <label class="sp-label">Nama Barang</label>
+            <input id="e_nama" class="sp-input w-100 mb-2" name="nama_barang" required>
 
-                <div class="col-12">
-                    <label class="form-label sp-small">Deskripsi / Spesifikasi</label>
-                    <input type="text" id="edit_deskripsi" name="deskripsi" class="sp-input w-100">
-                </div>
+            <label class="sp-label">Deskripsi</label>
+            <input id="e_deskripsi" class="sp-input w-100 mb-2" name="deskripsi">
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Kategori *</label>
-                    <select id="edit_kategori" name="kategori" class="sp-select w-100" required>
-                        <option value="Peralatan IT">Peralatan IT</option>
-                        <option value="Elektronik">Elektronik</option>
-                        <option value="Furnitur">Furnitur</option>
-                    </select>
-                </div>
+            <label class="sp-label">Kategori</label>
+            <select id="e_kategori" class="sp-select w-100 mb-2" name="kategori" required>
+                @foreach($kategoriList as $kategori)
+                    <option value="{{ $kategori }}">{{ $kategori }}</option>
+                @endforeach
+            </select>
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Jumlah (Unit) *</label>
-                    <input type="number" id="edit_jumlah" name="jumlah" class="sp-input w-100" min="0" required>
-                </div>
+            <label class="sp-label">Jumlah</label>
+            <input id="e_jumlah" class="sp-input w-100 mb-2" type="number" name="jumlah" min="0" required>
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Kondisi *</label>
-                    <select id="edit_kondisi" name="kondisi" class="sp-select w-100" required>
-                        <option value="Baik">Baik</option>
-                        <option value="Perlu Cek">Perlu Cek</option>
-                        <option value="Rusak">Rusak</option>
-                    </select>
-                </div>
+            <label class="sp-label">Kondisi</label>
+            <select id="e_kondisi" class="sp-select w-100 mb-2" name="kondisi">
+                <option>Baik</option>
+                <option>Perlu Cek</option>
+                <option>Rusak</option>
+            </select>
 
-                <div class="col-md-6">
-                    <label class="form-label sp-small">Status Ketersediaan *</label>
-                    <select id="edit_status" name="status" class="sp-select w-100" required>
-                        <option value="Tersedia">Tersedia</option>
-                        <option value="Dalam Penguasaan">Dalam Penguasaan</option>
-                        <option value="Sedang Diajukan">Sedang Diajukan</option>
-                        <option value="Tidak Tersedia">Tidak Tersedia</option>
-                    </select>
-                </div>
-            </div>
+            <label class="sp-label">Status</label>
+            <select id="e_status" class="sp-select w-100 mb-3" name="status">
+                <option>Tersedia</option>
+                <option>Dalam Penguasaan</option>
+                <option>Sedang Diajukan</option>
+                <option>Tidak Tersedia</option>
+            </select>
 
-            <div class="d-flex justify-content-end gap-2 mt-4">
-                <button type="button" class="sp-btn sp-btn-outline" onclick="closeDetailBarangModal()">Batal</button>
+            <div class="d-flex justify-content-end gap-2">
+                <button type="button" class="sp-btn sp-btn-outline" onclick="document.getElementById('modalEdit').style.display='none'">Batal</button>
                 <button type="submit" class="sp-btn sp-btn-primary">Simpan Perubahan</button>
             </div>
         </form>
@@ -353,40 +325,27 @@
 
 <script>
     function openTambahBarangModal() {
-        const modal = document.getElementById('tambahBarangModal');
-        if (modal) modal.style.display = 'flex';
+        document.getElementById('modalTambah').style.display = 'flex';
     }
 
-    function closeTambahBarangModal() {
-        const modal = document.getElementById('tambahBarangModal');
-        if (modal) modal.style.display = 'none';
+    function editBarang(button) {
+        const barang = JSON.parse(button.dataset.barang);
+
+        document.getElementById('formEdit').action = `/manajemen-barang/${barang.id}`;
+        document.getElementById('e_kode').value = barang.kode_barang ?? '';
+        document.getElementById('e_seri').value = barang.nomor_seri ?? '';
+        document.getElementById('e_nama').value = barang.nama_barang ?? '';
+        document.getElementById('e_deskripsi').value = barang.deskripsi ?? '';
+        document.getElementById('e_kategori').value = barang.kategori ?? '';
+        document.getElementById('e_jumlah').value = barang.jumlah ?? 0;
+        document.getElementById('e_kondisi').value = barang.kondisi ?? 'Baik';
+        document.getElementById('e_status').value = barang.status ?? 'Tersedia';
+
+        document.getElementById('modalEdit').style.display = 'flex';
     }
 
-    function openDetailBarangModal(button) {
-        const barang = JSON.parse(button.getAttribute('data-barang'));
-        const form = document.getElementById('editBarangForm');
-        const modal = document.getElementById('detailBarangModal');
-
-        form.action = `/manajemen-barang/${barang.id}`;
-        document.getElementById('edit_kode_barang').value = barang.kode_barang ?? '';
-        document.getElementById('edit_nomor_seri').value = barang.nomor_seri ?? '';
-        document.getElementById('edit_nama_barang').value = barang.nama_barang ?? '';
-        document.getElementById('edit_deskripsi').value = barang.deskripsi ?? '';
-        document.getElementById('edit_kategori').value = barang.kategori ?? 'Peralatan IT';
-        document.getElementById('edit_jumlah').value = barang.jumlah ?? 0;
-        document.getElementById('edit_kondisi').value = barang.kondisi ?? 'Baik';
-        document.getElementById('edit_status').value = barang.status ?? 'Tersedia';
-
-        if (modal) modal.style.display = 'flex';
-    }
-
-    function closeDetailBarangModal() {
-        const modal = document.getElementById('detailBarangModal');
-        if (modal) modal.style.display = 'none';
-    }
-
-    @if ($errors->any())
-        document.addEventListener('DOMContentLoaded', () => openTambahBarangModal());
+    @if($errors->any())
+        document.addEventListener('DOMContentLoaded', openTambahBarangModal);
     @endif
 </script>
 @endsection

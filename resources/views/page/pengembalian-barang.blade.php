@@ -1,5 +1,42 @@
-
 @extends('Layout.navbar')
+
+@php
+    $db = \Illuminate\Support\Facades\DB::class;
+    $isAdmin = auth()->user()->role === 'admin';
+
+    $base = $db::table('peminjaman')
+        ->whereIn('status', ['Disetujui', 'Dipinjam', 'Terlambat']);
+
+    if (!$isAdmin) {
+        $base->where('user_id', auth()->id());
+    }
+
+    $stats = [
+        'aktif' => (clone $base)->count(),
+        'hari_ini' => (clone $base)
+            ->whereDate('tanggal_kembali_rencana', today())
+            ->count(),
+        'terlambat' => (clone $base)
+            ->where('status', 'Terlambat')
+            ->count(),
+    ];
+
+    $peminjamans = $db::table('peminjaman as p')
+        ->join('users as u', 'u.id', '=', 'p.user_id')
+        ->join('barangs as b', 'b.id', '=', 'p.barang_id')
+        ->leftJoin('pengembalian as pg', 'pg.peminjaman_id', '=', 'p.id')
+        ->whereIn('p.status', ['Disetujui', 'Dipinjam', 'Terlambat'])
+        ->when(!$isAdmin, fn($q) => $q->where('p.user_id', auth()->id()))
+        ->select(
+            'p.*',
+            'u.name as nama_peminjam',
+            'b.nama_barang',
+            'b.kode_barang',
+            'pg.id as pengembalian_id'
+        )
+        ->orderBy('p.tanggal_kembali_rencana')
+        ->get();
+@endphp
 
 @section('navbar')
 @include('Layout.sepak-style')
@@ -10,347 +47,155 @@
         <div>
             <div class="sp-eyebrow">Inventaris / Pengembalian</div>
             <h1 class="sp-title">Pengembalian Barang</h1>
-            <p class="sp-subtitle">
-                Periksa kondisi fisik, kelengkapan aksesori, dan catat serah terima inventaris.
-            </p>
+            <p class="sp-subtitle">Daftar peminjaman aktif dan proses verifikasi pengembalian.</p>
         </div>
 
-        <button type="button" class="sp-btn sp-btn-outline">
-            ▤ Riwayat Pengembalian
-        </button>
+        <a href="{{ url('/riwayat-peminjaman') }}" class="sp-btn sp-btn-outline">
+            Lihat Riwayat
+        </a>
     </div>
 
-    <!-- Statistik -->
+    @if(session('success'))
+        <div class="alert alert-success">{{ session('success') }}</div>
+    @endif
+
+    @if(session('error'))
+        <div class="alert alert-danger">{{ session('error') }}</div>
+    @endif
+
+    @if($errors->any())
+        <div class="alert alert-danger">
+            @foreach($errors->all() as $error)
+                <div>{{ $error }}</div>
+            @endforeach
+        </div>
+    @endif
+
     <div class="sp-stat-grid">
-
         <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">▣</div>
             <div>
-                <div class="sp-stat-label">Barang Menunggu Kembali</div>
-                <div class="sp-stat-value">14</div>
-                <div class="sp-stat-foot">Dalam proses pengembalian</div>
+                <div class="sp-stat-label">Peminjaman Aktif</div>
+                <div class="sp-stat-value">{{ $stats['aktif'] }}</div>
+                <div class="sp-stat-foot">Belum dikembalikan</div>
             </div>
         </div>
 
         <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">◷</div>
             <div>
-                <div class="sp-stat-label">Jadwal Hari Ini</div>
-                <div class="sp-stat-value">04</div>
-                <div class="sp-stat-foot">Perlu pemeriksaan</div>
+                <div class="sp-stat-label">Jatuh Tempo Hari Ini</div>
+                <div class="sp-stat-value">{{ $stats['hari_ini'] }}</div>
+                <div class="sp-stat-foot">Perlu dikembalikan hari ini</div>
             </div>
         </div>
 
         <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">✓</div>
             <div>
-                <div class="sp-stat-label">Selesai Diverifikasi</div>
-                <div class="sp-stat-value">09</div>
-                <div class="sp-stat-foot">Bulan ini</div>
+                <div class="sp-stat-label">Terlambat</div>
+                <div class="sp-stat-value">{{ $stats['terlambat'] }}</div>
+                <div class="sp-stat-foot">Perlu tindak lanjut</div>
             </div>
         </div>
-
-        <div class="sp-card sp-stat">
-            <div class="sp-stat-icon">!</div>
-            <div>
-                <div class="sp-stat-label">Perlu Tindak Lanjut</div>
-                <div class="sp-stat-value">01</div>
-                <div class="sp-stat-foot">Ada catatan kondisi barang</div>
-            </div>
-        </div>
-
     </div>
 
-    <div class="sp-two-col">
+    <div class="sp-card sp-card-pad">
+        <h2 class="sp-card-title">Daftar Pengembalian</h2>
+        <p class="sp-card-note mb-3">Data diambil dari transaksi peminjaman database.</p>
 
-        <!-- Daftar Pengembalian -->
-        <div class="sp-card sp-card-pad">
+        <div class="sp-table-wrap">
+            <table class="sp-table">
+                <thead>
+                    <tr>
+                        <th>Kode Peminjaman</th>
+                        <th>Peminjam</th>
+                        <th>Barang</th>
+                        <th>Jumlah</th>
+                        <th>Tanggal Kembali</th>
+                        <th>Status</th>
+                        @if($isAdmin)
+                            <th>Verifikasi</th>
+                        @endif
+                    </tr>
+                </thead>
 
-            <div class="sp-toolbar">
-
-                <div>
-                    <h2 class="sp-card-title">Daftar Pengembalian</h2>
-                    <p class="sp-card-note">
-                        Pilih transaksi untuk melakukan inspeksi dan verifikasi barang.
-                    </p>
-                </div>
-
-                <div class="sp-toolbar-group">
-                    <input class="sp-input" style="min-width:190px"
-                        type="search" placeholder="Cari peminjam / kode...">
-
-                    <select class="sp-select" style="width:130px">
-                        <option>Semua Status</option>
-                        <option>Menunggu</option>
-                        <option>Perlu Verifikasi</option>
-                    </select>
-                </div>
-
-            </div>
-
-            <div class="sp-table-wrap">
-
-                <table class="sp-table" style="min-width:570px">
-
-                    <thead>
+                <tbody>
+                    @forelse($peminjamans as $p)
                         <tr>
-                            <th>ID Pinjam & Peminjam</th>
-                            <th>Barang</th>
-                            <th>Tenggat / Tgl. Kembali</th>
-                            <th>Status & Kondisi</th>
-                            <th>Aksi</th>
+                            <td><strong>{{ $p->kode_peminjaman }}</strong></td>
+                            <td>{{ $p->nama_peminjam }}</td>
+                            <td>
+                                <div class="sp-item-name">{{ $p->nama_barang }}</div>
+                                <div class="sp-item-code">{{ $p->kode_barang }}</div>
+                            </td>
+                            <td>{{ $p->jumlah }} unit</td>
+                            <td>
+                                {{ \Carbon\Carbon::parse($p->tanggal_kembali_rencana)->format('d-m-Y') }}
+                            </td>
+                            <td>
+                                <span class="sp-badge {{ $p->status == 'Terlambat' ? 'sp-badge-red' : 'sp-badge-blue' }}">
+                                    {{ $p->status }}
+                                </span>
+                            </td>
+
+                            @if($isAdmin)
+                                <td>
+                                    <details>
+                                        <summary class="sp-btn sp-btn-primary sp-btn-sm">
+                                            Verifikasi
+                                        </summary>
+
+                                        <form
+                                            action="{{ route('peminjaman.kembali', $p->id) }}"
+                                            method="POST"
+                                            class="mt-3"
+                                            style="min-width:230px">
+
+                                            @csrf
+
+                                            <label class="sp-label">Tanggal Pengembalian Aktual</label>
+                                            <input
+                                                type="datetime-local"
+                                                name="tanggal_kembali_aktual"
+                                                class="sp-input mb-2"
+                                                value="{{ now()->format('Y-m-d\TH:i') }}">
+
+                                            <label class="sp-label">Kondisi Fisik</label>
+                                            <select name="kondisi_fisik" class="sp-select mb-2" required>
+                                                <option value="Baik">Baik</option>
+                                                <option value="Rusak Ringan">Rusak Ringan</option>
+                                                <option value="Rusak Berat">Rusak Berat</option>
+                                                <option value="Hilang">Hilang</option>
+                                            </select>
+
+                                            <label class="sp-label">Kelengkapan Aksesori</label>
+                                            <select name="aksesoris_lengkap" class="sp-select mb-2" required>
+                                                <option value="1">Lengkap</option>
+                                                <option value="0">Tidak Lengkap</option>
+                                            </select>
+
+                                            <label class="sp-label">Nomor BAST</label>
+                                            <input name="nomor_bast" class="sp-input mb-2">
+
+                                            <label class="sp-label">Catatan Inspeksi</label>
+                                            <textarea name="catatan_inspeksi" class="sp-input mb-2" rows="3"></textarea>
+
+                                            <button type="submit" class="sp-btn sp-btn-success w-100">
+                                                Simpan Verifikasi
+                                            </button>
+                                        </form>
+                                    </details>
+                                </td>
+                            @endif
                         </tr>
-                    </thead>
-
-                    <tbody>
-
-                        <tr style="background:#f8faff">
-                            <td>
-                                <strong>REG-0508</strong>
-                                <div class="sp-item-code">Ayu Anisa Pratama</div>
-                            </td>
-
-                            <td>
-                                <div class="sp-item-name">Apple MacBook Pro 15”</div>
-                                <div class="sp-item-code">1 unit · AST-00124</div>
-                            </td>
-
-                            <td>
-                                25 Nov 2026
-                                <div class="sp-item-code">10.00 WIB</div>
-                            </td>
-
-                            <td>
-                                <span class="sp-badge sp-badge-blue">Siap Inspeksi</span>
-                                <div class="sp-item-code">Kondisi belum dinilai</div>
-                            </td>
-
-                            <td>
-                                <button class="sp-btn sp-btn-primary sp-btn-sm" type="button">
-                                    Pilih
-                                </button>
-                            </td>
-                        </tr>
-
+                    @empty
                         <tr>
-                            <td>
-                                <strong>REG-0504</strong>
-                                <div class="sp-item-code">Rofid Kamaludin</div>
-                            </td>
-
-                            <td>
-                                <div class="sp-item-name">Proyektor Epson EB-X500</div>
-                                <div class="sp-item-code">1 unit · AST-00126</div>
-                            </td>
-
-                            <td>
-                                26 Nov 2026
-                                <div class="sp-item-code">13.00 WIB</div>
-                            </td>
-
-                            <td>
-                                <span class="sp-badge sp-badge-yellow">Menunggu</span>
-                                <div class="sp-item-code">Belum diperiksa</div>
-                            </td>
-
-                            <td>
-                                <button class="sp-btn sp-btn-outline sp-btn-sm" type="button">
-                                    Pilih
-                                </button>
+                            <td colspan="{{ $isAdmin ? 7 : 6 }}" class="text-center py-4 sp-muted">
+                                Tidak ada barang yang menunggu pengembalian.
                             </td>
                         </tr>
-
-                        <tr>
-                            <td>
-                                <strong>REG-0502</strong>
-                                <div class="sp-item-code">Hanif Ibrahim</div>
-                            </td>
-
-                            <td>
-                                <div class="sp-item-name">Sony Alpha A7 III Kit</div>
-                                <div class="sp-item-code">1 unit · AST-00127</div>
-                            </td>
-
-                            <td>
-                                23 Nov 2026
-                                <div class="sp-item-code">Terlambat 1 hari</div>
-                            </td>
-
-                            <td>
-                                <span class="sp-badge sp-badge-red">Perlu Verifikasi</span>
-                                <div class="sp-item-code">Ada catatan petugas</div>
-                            </td>
-
-                            <td>
-                                <button class="sp-btn sp-btn-outline sp-btn-sm" type="button">
-                                    Pilih
-                                </button>
-                            </td>
-                        </tr>
-
-                        <tr>
-                            <td>
-                                <strong>REG-0501</strong>
-                                <div class="sp-item-code">Muzhaffar Fakih</div>
-                            </td>
-
-                            <td>
-                                <div class="sp-item-name">Lenovo ThinkPad T14 Gen 3</div>
-                                <div class="sp-item-code">1 unit · AST-00129</div>
-                            </td>
-
-                            <td>
-                                22 Nov 2026
-                                <div class="sp-item-code">09.30 WIB</div>
-                            </td>
-
-                            <td>
-                                <span class="sp-badge sp-badge-green">Terverifikasi</span>
-                                <div class="sp-item-code">Kondisi normal</div>
-                            </td>
-
-                            <td>
-                                <button class="sp-btn sp-btn-outline sp-btn-sm" type="button">
-                                    Detail
-                                </button>
-                            </td>
-                        </tr>
-
-                    </tbody>
-
-                </table>
-
-            </div>
-
-            <div class="d-flex flex-wrap justify-content-between gap-2 mt-3">
-                <span class="sp-small sp-muted">Menampilkan 4 dari 14 barang</span>
-                <span class="sp-small sp-muted">
-                    Terakhir diperbarui: 24 Nov 2026, 13.00 WIB
-                </span>
-            </div>
-
+                    @endforelse
+                </tbody>
+            </table>
         </div>
-
-        <!-- Checklist Inspeksi -->
-        <div class="d-flex flex-column gap-3">
-
-            <div class="sp-card sp-card-pad">
-
-                <div class="d-flex justify-content-between align-items-center">
-
-                    <div>
-                        <h2 class="sp-card-title">Checklist Kelayakan Barang</h2>
-                        <p class="sp-card-note">REG-0508 · Apple MacBook Pro 15”</p>
-                    </div>
-
-                    <span class="sp-badge sp-badge-blue">Inspeksi</span>
-
-                </div>
-
-                <div class="sp-small sp-muted mt-3">
-                    Peminjam: <strong>Ayu Anisa Pratama</strong>
-                </div>
-
-                <div class="sp-small sp-muted">
-                    Tanggal kembali: <strong>25 Nov 2026</strong>
-                </div>
-
-                <hr class="sp-divider">
-
-                <label class="sp-label">Pemeriksaan Kelengkapan</label>
-
-                <label class="sp-check">
-                    <input type="checkbox">
-                    Perangkat utama / unit laptop lengkap
-                </label>
-
-                <label class="sp-check">
-                    <input type="checkbox">
-                    Adaptor dan kabel daya tersedia
-                </label>
-
-                <label class="sp-check">
-                    <input type="checkbox">
-                    Tas atau pelindung bawaan tersedia
-                </label>
-
-                <label class="sp-check">
-                    <input type="checkbox">
-                    Tidak terdapat kerusakan fisik yang terlihat
-                </label>
-
-                <label class="sp-check">
-                    <input type="checkbox">
-                    Perangkat dapat dinyalakan dengan normal
-                </label>
-
-                <hr class="sp-divider">
-
-                <label class="sp-label">Catatan Hasil Pemeriksaan</label>
-
-                <textarea class="sp-textarea" rows="3"
-                    placeholder="Tuliskan kondisi barang atau catatan kerusakan jika ada..."></textarea>
-
-                <div class="sp-field mt-3 mb-0">
-                    <label class="sp-label">Kondisi Akhir</label>
-
-                    <select class="sp-select">
-                        <option>Pilih kondisi barang</option>
-                        <option>Baik</option>
-                        <option>Perlu Perawatan</option>
-                        <option>Rusak</option>
-                    </select>
-                </div>
-
-            </div>
-
-            <!-- Dokumentasi -->
-            <div class="sp-card sp-card-pad">
-
-                <h2 class="sp-card-title">Foto Kondisi Fisik Saat Kembali</h2>
-                <p class="sp-card-note mb-3">
-                    Dokumentasikan barang sebagai bukti pemeriksaan.
-                </p>
-
-                <div class="row g-2">
-
-                    <div class="col-6">
-                        <div class="sp-photo-placeholder">
-                            ＋<br>
-                            Foto tampak depan
-                        </div>
-                    </div>
-
-                    <div class="col-6">
-                        <div class="sp-photo-placeholder">
-                            ＋<br>
-                            Foto kelengkapan
-                        </div>
-                    </div>
-
-                </div>
-
-                <div class="sp-field mt-3 mb-0">
-                    <label class="sp-label">
-                        Berita Acara Serah Terima (BAST)
-                    </label>
-
-                    <input class="sp-input"
-                        placeholder="Nomor BAST / referensi dokumen">
-                </div>
-
-                <button type="button" class="sp-btn sp-btn-primary w-100 mt-3">
-                    Simpan Verifikasi Pengembalian
-                </button>
-
-                <p class="sp-help text-center">
-                    Setelah diverifikasi, status barang dan kuota pinjaman akan diperbarui.
-                </p>
-
-            </div>
-
-        </div>
-
     </div>
 
 </div>
