@@ -1,43 +1,5 @@
 @extends('Layout.navbar')
 
-@php
-    $db = \Illuminate\Support\Facades\DB::class;
-    $isAdmin = auth()->user()->role === 'admin';
-
-    $base = $db::table('peminjaman')
-        ->whereIn('status', ['Disetujui', 'Dipinjam', 'Terlambat']);
-
-    if (!$isAdmin) {
-        $base->where('user_id', auth()->id());
-    }
-
-    $stats = [
-        'aktif' => (clone $base)->count(),
-        'hari_ini' => (clone $base)
-            ->whereDate('tanggal_kembali_rencana', today())
-            ->count(),
-        'terlambat' => (clone $base)
-            ->where('status', 'Terlambat')
-            ->count(),
-    ];
-
-    $peminjamans = $db::table('peminjaman as p')
-        ->join('users as u', 'u.id', '=', 'p.user_id')
-        ->join('barangs as b', 'b.id', '=', 'p.barang_id')
-        ->leftJoin('pengembalian as pg', 'pg.peminjaman_id', '=', 'p.id')
-        ->whereIn('p.status', ['Disetujui', 'Dipinjam', 'Terlambat'])
-        ->when(!$isAdmin, fn($q) => $q->where('p.user_id', auth()->id()))
-        ->select(
-            'p.*',
-            'u.name as nama_peminjam',
-            'b.nama_barang',
-            'b.kode_barang',
-            'pg.id as pengembalian_id'
-        )
-        ->orderBy('p.tanggal_kembali_rencana')
-        ->get();
-@endphp
-
 @section('navbar')
 @include('Layout.sepak-style')
 
@@ -45,157 +7,170 @@
 
     <div class="sp-page-head">
         <div>
-            <div class="sp-eyebrow">Inventaris / Pengembalian</div>
+            <div class="sp-eyebrow">Transaksi / Pengembalian</div>
             <h1 class="sp-title">Pengembalian Barang</h1>
-            <p class="sp-subtitle">Daftar peminjaman aktif dan proses verifikasi pengembalian.</p>
+            <p class="sp-subtitle">Catat pengembalian aset yang sedang dipinjam, periksa kondisi barang, dan kembalikan stok.</p>
         </div>
-
-        <a href="{{ url('/riwayat-peminjaman') }}" class="sp-btn sp-btn-outline">
-            Lihat Riwayat
-        </a>
     </div>
 
-    @if(session('success'))
-        <div class="alert alert-success">{{ session('success') }}</div>
+    @if (session('success'))
+        <div class="alert alert-success mb-3">{{ session('success') }}</div>
     @endif
 
-    @if(session('error'))
-        <div class="alert alert-danger">{{ session('error') }}</div>
-    @endif
-
-    @if($errors->any())
-        <div class="alert alert-danger">
-            @foreach($errors->all() as $error)
-                <div>{{ $error }}</div>
-            @endforeach
+    @if ($errors->any())
+        <div class="alert alert-danger mb-3">
+            <strong>Gagal memproses pengembalian:</strong>
+            <ul class="mb-0 mt-1">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
         </div>
     @endif
 
     <div class="sp-stat-grid">
         <div class="sp-card sp-stat">
+            <div class="sp-stat-icon">📦</div>
             <div>
-                <div class="sp-stat-label">Peminjaman Aktif</div>
-                <div class="sp-stat-value">{{ $stats['aktif'] }}</div>
-                <div class="sp-stat-foot">Belum dikembalikan</div>
+                <div class="sp-stat-label">Sedang Dipinjam</div>
+                <div class="sp-stat-value">{{ number_format($stats['aktif'] ?? 0, 0, ',', '.') }}</div>
+                <div class="sp-stat-foot">Menunggu dikembalikan</div>
             </div>
         </div>
 
         <div class="sp-card sp-stat">
+            <div class="sp-stat-icon">⚠</div>
             <div>
-                <div class="sp-stat-label">Jatuh Tempo Hari Ini</div>
-                <div class="sp-stat-value">{{ $stats['hari_ini'] }}</div>
-                <div class="sp-stat-foot">Perlu dikembalikan hari ini</div>
+                <div class="sp-stat-label">Lewat Rencana Kembali</div>
+                <div class="sp-stat-value">{{ number_format($stats['jatuh_tempo'] ?? 0, 0, ',', '.') }}</div>
+                <div class="sp-stat-foot">Perlu segera ditagih</div>
             </div>
         </div>
 
         <div class="sp-card sp-stat">
+            <div class="sp-stat-icon">↩</div>
             <div>
-                <div class="sp-stat-label">Terlambat</div>
-                <div class="sp-stat-value">{{ $stats['terlambat'] }}</div>
-                <div class="sp-stat-foot">Perlu tindak lanjut</div>
+                <div class="sp-stat-label">Sudah Dikembalikan</div>
+                <div class="sp-stat-value">{{ number_format($stats['dikembalikan'] ?? 0, 0, ',', '.') }}</div>
+                <div class="sp-stat-foot">Stok sudah kembali</div>
+            </div>
+        </div>
+
+        <div class="sp-card sp-stat">
+            <div class="sp-stat-icon">#</div>
+            <div>
+                <div class="sp-stat-label">Total Unit Aktif</div>
+                <div class="sp-stat-value">{{ number_format($stats['unit_dipinjam'] ?? 0, 0, ',', '.') }}</div>
+                <div class="sp-stat-foot">Unit sedang di luar</div>
             </div>
         </div>
     </div>
 
     <div class="sp-card sp-card-pad">
-        <h2 class="sp-card-title">Daftar Pengembalian</h2>
-        <p class="sp-card-note mb-3">Data diambil dari transaksi peminjaman database.</p>
+        <div class="sp-toolbar">
+            <div>
+                <h2 class="sp-card-title">Daftar Peminjaman Aktif & Riwayat Kembali</h2>
+                <p class="sp-card-note">Proses pengembalian untuk item berstatus Disetujui atau saring berdasarkan status.</p>
+            </div>
+
+            <form method="GET" action="{{ route('pengembalian-barang.index') }}" class="sp-toolbar-group">
+                <input
+                    class="sp-input sp-search"
+                    type="search"
+                    name="search"
+                    value="{{ request('search') }}"
+                    placeholder="⌕ Cari kode, peminjam, atau barang...">
+
+                <select class="sp-select" name="status" style="width:185px" onchange="this.form.submit()">
+                    <option value="">Semua (Aktif & Kembali)</option>
+                    <option value="Disetujui" @selected(request('status') === 'Disetujui')>Disetujui (Dipinjam)</option>
+                    <option value="Dikembalikan" @selected(request('status') === 'Dikembalikan')>Dikembalikan</option>
+                </select>
+            </form>
+        </div>
 
         <div class="sp-table-wrap">
             <table class="sp-table">
                 <thead>
                     <tr>
-                        <th>Kode Peminjaman</th>
+                        <th>Kode</th>
                         <th>Peminjam</th>
                         <th>Barang</th>
                         <th>Jumlah</th>
-                        <th>Tanggal Kembali</th>
-                        <th>Status</th>
-                        @if($isAdmin)
-                            <th>Verifikasi</th>
-                        @endif
+                        <th>Rencana / Aktual Kembali</th>
+                        <th>Status & Kondisi</th>
+                        <th>Aksi Pengembalian</th>
                     </tr>
                 </thead>
-
                 <tbody>
-                    @forelse($peminjamans as $p)
+                    @forelse ($peminjamans as $item)
                         <tr>
-                            <td><strong>{{ $p->kode_peminjaman }}</strong></td>
-                            <td>{{ $p->nama_peminjam }}</td>
+                            <td><strong>{{ $item->kode_peminjaman }}</strong></td>
                             <td>
-                                <div class="sp-item-name">{{ $p->nama_barang }}</div>
-                                <div class="sp-item-code">{{ $p->kode_barang }}</div>
-                            </td>
-                            <td>{{ $p->jumlah }} unit</td>
-                            <td>
-                                {{ \Carbon\Carbon::parse($p->tanggal_kembali_rencana)->format('d-m-Y') }}
+                                <div class="sp-item-name">{{ $item->nama_peminjam }}</div>
+                                <div class="sp-item-code">{{ $item->divisi ?: '-' }}</div>
                             </td>
                             <td>
-                                <span class="sp-badge {{ $p->status == 'Terlambat' ? 'sp-badge-red' : 'sp-badge-blue' }}">
-                                    {{ $p->status }}
-                                </span>
+                                <div class="sp-item-name">{{ $item->barang?->nama_barang ?? '-' }}</div>
+                                <div class="sp-item-code">Stok barang kini: {{ $item->barang?->jumlah ?? 0 }} Unit</div>
                             </td>
-
-                            @if($isAdmin)
-                                <td>
-                                    <details>
-                                        <summary class="sp-btn sp-btn-primary sp-btn-sm">
-                                            Verifikasi
-                                        </summary>
-
-                                        <form
-                                            action="{{ route('peminjaman.kembali', $p->id) }}"
-                                            method="POST"
-                                            class="mt-3"
-                                            style="min-width:230px">
-
-                                            @csrf
-
-                                            <label class="sp-label">Tanggal Pengembalian Aktual</label>
-                                            <input
-                                                type="datetime-local"
-                                                name="tanggal_kembali_aktual"
-                                                class="sp-input mb-2"
-                                                value="{{ now()->format('Y-m-d\TH:i') }}">
-
-                                            <label class="sp-label">Kondisi Fisik</label>
-                                            <select name="kondisi_fisik" class="sp-select mb-2" required>
+                            <td>{{ $item->jumlah_pinjam }} Unit</td>
+                            <td>
+                                <div class="sp-item-name">Rencana: {{ $item->tanggal_kembali_rencana?->format('d M Y') ?? '-' }}</div>
+                                <div class="sp-item-code">
+                                    Aktual: {{ $item->tanggal_kembali_aktual?->format('d M Y') ?? 'Belum kembali' }}
+                                </div>
+                            </td>
+                            <td>
+                                @php
+                                    $badgeClass = $item->status === 'Dikembalikan' ? 'sp-badge-blue' : 'sp-badge-green';
+                                @endphp
+                                <span class="sp-badge {{ $badgeClass }}">{{ $item->status }}</span>
+                                @if ($item->kondisi_kembali)
+                                    <div class="sp-item-code mt-1">Kondisi: {{ $item->kondisi_kembali }}</div>
+                                @endif
+                                @if ($item->catatan_admin)
+                                    <div class="sp-item-code">Catatan: {{ $item->catatan_admin }}</div>
+                                @endif
+                            </td>
+                            <td>
+                                @if ($item->status === 'Disetujui')
+                                    <form method="POST" action="{{ route('pengembalian-barang.kembalikan', $item) }}" class="d-flex flex-column gap-1">
+                                        @csrf
+                                        <div class="d-flex gap-1">
+                                            <input type="date" name="tanggal_kembali_aktual" class="sp-input" style="width:135px;padding:4px 8px;font-size:12px" value="{{ date('Y-m-d') }}" required>
+                                            <select name="kondisi_kembali" class="sp-select" style="width:115px;padding:4px 8px;font-size:12px" required>
                                                 <option value="Baik">Baik</option>
                                                 <option value="Rusak Ringan">Rusak Ringan</option>
                                                 <option value="Rusak Berat">Rusak Berat</option>
-                                                <option value="Hilang">Hilang</option>
                                             </select>
-
-                                            <label class="sp-label">Kelengkapan Aksesori</label>
-                                            <select name="aksesoris_lengkap" class="sp-select mb-2" required>
-                                                <option value="1">Lengkap</option>
-                                                <option value="0">Tidak Lengkap</option>
-                                            </select>
-
-                                            <label class="sp-label">Nomor BAST</label>
-                                            <input name="nomor_bast" class="sp-input mb-2">
-
-                                            <label class="sp-label">Catatan Inspeksi</label>
-                                            <textarea name="catatan_inspeksi" class="sp-input mb-2" rows="3"></textarea>
-
-                                            <button type="submit" class="sp-btn sp-btn-success w-100">
-                                                Simpan Verifikasi
-                                            </button>
-                                        </form>
-                                    </details>
-                                </td>
-                            @endif
+                                        </div>
+                                        <div class="d-flex gap-1">
+                                            <input type="text" name="catatan_admin" class="sp-input" style="width:150px;padding:4px 8px;font-size:12px" placeholder="Catatan kembali...">
+                                            <button type="submit" class="sp-btn sp-btn-primary" style="padding:4px 10px;font-size:12px">Kembalikan</button>
+                                        </div>
+                                    </form>
+                                @else
+                                    <span class="sp-muted sp-small">Selesai</span>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ $isAdmin ? 7 : 6 }}" class="text-center py-4 sp-muted">
-                                Tidak ada barang yang menunggu pengembalian.
+                            <td colspan="7" class="text-center py-4 sp-muted">
+                                Belum ada peminjaman aktif maupun riwayat pengembalian.
                             </td>
                         </tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
+
+        @if ($peminjamans->hasPages())
+            <div class="mt-3">
+                {{ $peminjamans->links() }}
+            </div>
+        @endif
     </div>
 
 </div>

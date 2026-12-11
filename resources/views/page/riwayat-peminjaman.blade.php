@@ -90,8 +90,8 @@
 
     <div class="sp-card sp-card-pad">
 
-        <form method="GET" action="{{ route('peminjaman.riwayat') }}"
-              class="sp-toolbar-group mb-3">
+        <form method="GET" action="{{ route('riwayat-peminjaman.index') }}"
+            class="sp-toolbar-group mb-3">
 
             <input
                 type="search"
@@ -107,7 +107,7 @@
             </select>
 
             <button class="sp-btn sp-btn-primary">Cari</button>
-            <a href="{{ route('peminjaman.riwayat') }}" class="sp-btn sp-btn-outline">Reset</a>
+            <a href="{{ route('riwayat-peminjaman.index') }}" class="sp-btn sp-btn-outline">Reset</a>
         </form>
 
         <div class="sp-table-wrap">

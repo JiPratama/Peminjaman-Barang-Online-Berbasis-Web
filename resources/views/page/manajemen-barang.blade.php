@@ -103,7 +103,7 @@
             </button>
         </div>
 
-        <form method="GET" action="{{ route('barang.index') }}" class="sp-toolbar-group mb-3">
+            <form method="GET" action="{{ route('manajemen-barang.index') }}" class="sp-toolbar-group mb-3">
             <input
                 class="sp-input sp-search"
                 type="search"
@@ -130,8 +130,7 @@
             </select>
 
             <button class="sp-btn sp-btn-primary" type="submit">Cari</button>
-            <a href="{{ route('barang.index') }}" class="sp-btn sp-btn-outline">Reset</a>
-        </form>
+            <a href="{{ route('manajemen-barang.index') }}" class="sp-btn sp-btn-outline">Reset</a>
 
         <div class="sp-table-wrap">
             <table class="sp-table">
@@ -188,7 +187,7 @@
                                     Edit
                                 </button>
 
-                                <form action="{{ route('barang.destroy', $barang->id) }}"
+                                <form action="{{ route('manajemen-barang.destroy', $barang->id) }}"
                                       method="POST"
                                       class="d-inline"
                                       onsubmit="return confirm('Hapus barang ini?')">
@@ -221,7 +220,7 @@
     <div class="sp-card sp-card-pad" style="width:100%;max-width:550px;max-height:90vh;overflow:auto">
         <h2 class="sp-card-title">Tambah Barang</h2>
 
-        <form method="POST" action="{{ route('barang.store') }}">
+        <form method="POST" action="{{ route('manajemen-barang.store') }}">
             @csrf
 
             <label class="sp-label">Kode Barang</label>

@@ -29,11 +29,6 @@
             <h1 class="sp-title">Dashboard SEPAK</h1>
             <p class="sp-subtitle">Ringkasan inventaris dan aktivitas barang kantor.</p>
         </div>
-
-        <div class="d-flex flex-wrap gap-2">
-            <a href="{{ route('barang.index') }}" class="sp-btn sp-btn-primary">Kelola Barang</a>
-            <a href="{{ url('/formulir-peminjaman') }}" class="sp-btn sp-btn-outline">Form Peminjaman</a>
-        </div>
     </div>
 
     <div class="sp-stat-grid">
@@ -60,7 +55,7 @@
                 <h2 class="sp-card-title">Barang Terbaru Terdaftar</h2>
                 <p class="sp-card-note">Lima aset terakhir yang masuk ke database.</p>
             </div>
-            <a href="{{ route('barang.index') }}" class="sp-btn sp-btn-outline sp-btn-sm">Lihat Semua</a>
+            <a href="{{ route('manajemen-barang.index') }}" class="sp-btn sp-btn-outline sp-btn-sm">Lihat Semua</a>
         </div>
 
         <div class="sp-table-wrap">

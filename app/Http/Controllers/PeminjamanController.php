@@ -2,285 +2,353 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Barang;
 use App\Models\Peminjaman;
-use App\Models\Pengembalian;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class PeminjamanController extends Controller
 {
-    private function admin()
+    public function index(Request $request)
     {
-        abort_unless(auth()->user()->role === 'admin', 403);
+        $barangs = Barang::query()
+            ->where('status', 'Tersedia')
+            ->where('jumlah', '>', 0)
+            ->orderBy('nama_barang')
+            ->get();
+
+        $query = Peminjaman::query()->with('barang')->latest();
+
+        if ($request->filled('search')) {
+            $search = trim($request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('kode_peminjaman', 'like', "%{$search}%")
+                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
+                    ->orWhere('divisi', 'like', "%{$search}%")
+                    ->orWhereHas('barang', function ($b) use ($search) {
+                        $b->where('nama_barang', 'like', "%{$search}%")
+                            ->orWhere('kode_barang', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->input('status'));
+        }
+
+        $peminjamans = $query->paginate(10)->withQueryString();
+
+        $stats = [
+            'total' => Peminjaman::count(),
+            'menunggu' => Peminjaman::where('status', 'Menunggu Persetujuan')->count(),
+            'disetujui' => Peminjaman::where('status', 'Disetujui')->count(),
+            'dikembalikan' => Peminjaman::where('status', 'Dikembalikan')->count(),
+        ];
+
+        return view('page.formulir-peminjaman', compact('barangs', 'peminjamans', 'stats'));
     }
 
-    private function statusAktif()
-    {
-        return ['Menunggu', 'Disetujui', 'Dipinjam', 'Terlambat'];
-    }
-
-    // Form peminjaman
-    public function create()
-    {
-        abort_unless(auth()->user()->role === 'karyawan', 403);
-
-        return view('page.formulir-peminjaman');
-    }
-
-    // Simpan pengajuan
     public function store(Request $request)
     {
-        abort_unless(auth()->user()->role === 'karyawan', 403);
-
-        $data = $request->validate([
-            'barang_id' => 'required|exists:barangs,id',
-            'jumlah' => 'required|integer|min:1',
-            'tanggal_pinjam' => 'required|date|after_or_equal:today',
-            'tanggal_kembali_rencana' => 'required|date|after_or_equal:tanggal_pinjam',
-            'keperluan' => 'required|string|min:10',
+        $validated = $request->validate([
+            'barang_id' => ['required', 'exists:barangs,id'],
+            'nama_peminjam' => ['required', 'string', 'max:255'],
+            'divisi' => ['nullable', 'string', 'max:255'],
+            'kontak' => ['nullable', 'string', 'max:255'],
+            'jumlah_pinjam' => ['required', 'integer', 'min:1'],
+            'tanggal_pinjam' => ['required', 'date'],
+            'tanggal_kembali_rencana' => ['required', 'date', 'after_or_equal:tanggal_pinjam'],
+            'keperluan' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $user = auth()->user();
+        DB::transaction(function () use ($validated) {
+            $barang = Barang::lockForUpdate()->findOrFail($validated['barang_id']);
 
-        DB::transaction(function () use ($data, $user) {
-            $barang = DB::table('barangs')
-                ->where('id', $data['barang_id'])
-                ->lockForUpdate()
-                ->first();
-
-            if (!$barang || $barang->kondisi !== 'Baik' ||
-                $barang->status === 'Tidak Tersedia') {
+            if ($barang->status !== 'Tersedia' || $barang->jumlah < $validated['jumlah_pinjam']) {
                 throw ValidationException::withMessages([
-                    'barang_id' => 'Barang tidak tersedia.'
+                    'jumlah_pinjam' => "Jumlah pinjam melebihi stok tersedia ({$barang->jumlah} unit) atau status barang belum tersedia.",
                 ]);
             }
 
-            $terpakai = DB::table('peminjaman')
-                ->where('barang_id', $barang->id)
-                ->whereIn('status', $this->statusAktif())
-                ->sum('jumlah');
-
-            if ($barang->jumlah - $terpakai < $data['jumlah']) {
-                throw ValidationException::withMessages([
-                    'jumlah' => 'Stok barang tidak mencukupi.'
-                ]);
-            }
-
-            $pinjamanUser = DB::table('peminjaman')
-                ->where('user_id', $user->id)
-                ->whereIn('status', $this->statusAktif())
-                ->sum('jumlah');
-
-            if ($pinjamanUser + $data['jumlah'] > $user->kuota_pinjam) {
-                throw ValidationException::withMessages([
-                    'jumlah' => 'Kuota peminjaman Anda tidak mencukupi.'
-                ]);
-            }
-
-            do {
-                $kode = 'REQ' . str_pad(
-                    (string) random_int(0, 9999999),
-                    7,
-                    '0',
-                    STR_PAD_LEFT
-                );
-            } while (Peminjaman::where('kode_peminjaman', $kode)->exists());
+            $nextNumber = (Peminjaman::max('id') ?? 0) + 1;
+            $kode = 'PJM-' . now()->format('Ymd') . '-' . str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
 
             Peminjaman::create([
                 'kode_peminjaman' => $kode,
-                'user_id' => $user->id,
                 'barang_id' => $barang->id,
-                'jumlah' => $data['jumlah'],
-                'tanggal_pinjam' => $data['tanggal_pinjam'],
-                'tanggal_kembali_rencana' => $data['tanggal_kembali_rencana'],
-                'keperluan' => $data['keperluan'],
-                'status' => 'Menunggu',
+                'nama_peminjam' => $validated['nama_peminjam'],
+                'divisi' => $validated['divisi'] ?? null,
+                'kontak' => $validated['kontak'] ?? null,
+                'jumlah_pinjam' => $validated['jumlah_pinjam'],
+                'tanggal_pinjam' => $validated['tanggal_pinjam'],
+                'tanggal_kembali_rencana' => $validated['tanggal_kembali_rencana'],
+                'keperluan' => $validated['keperluan'] ?? null,
+                'status' => 'Menunggu Persetujuan',
             ]);
         });
 
-        return redirect()->route('peminjaman.permohonan')
-            ->with('success', 'Pengajuan berhasil dikirim.');
+        return redirect()
+            ->route('formulir-peminjaman.index')
+            ->with('success', 'Pengajuan peminjaman berhasil dikirim dan menunggu persetujuan.');
     }
 
-    // Permohonan karyawan
-    public function permohonanSaya()
+    public function persetujuan(Request $request)
     {
-        return view('page.permohonan');
+        $query = Peminjaman::query()->with('barang')->latest();
+
+        if ($request->filled('search')) {
+            $search = trim($request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('kode_peminjaman', 'like', "%{$search}%")
+                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
+                    ->orWhere('divisi', 'like', "%{$search}%")
+                    ->orWhereHas('barang', function ($b) use ($search) {
+                        $b->where('nama_barang', 'like', "%{$search}%")
+                            ->orWhere('kode_barang', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->input('status'));
+        }
+
+        $peminjamans = $query->paginate(10)->withQueryString();
+
+        $stats = [
+            'menunggu' => Peminjaman::where('status', 'Menunggu Persetujuan')->count(),
+            'disetujui' => Peminjaman::where('status', 'Disetujui')->count(),
+            'ditolak' => Peminjaman::where('status', 'Ditolak')->count(),
+            'dikembalikan' => Peminjaman::where('status', 'Dikembalikan')->count(),
+        ];
+
+        return view('page.persetujuan-peminjaman', compact('peminjamans', 'stats'));
     }
 
-    // Persetujuan admin
-    public function persetujuan()
+    public function setujui(Request $request, Peminjaman $peminjaman)
     {
-        $this->admin();
-
-        return view('page.persetujuan-peminjaman');
-    }
-
-    // Proses persetujuan
-    public function prosesPersetujuan(Request $request, Peminjaman $peminjaman)
-    {
-        $this->admin();
-
-        $data = $request->validate([
-            'status' => 'required|in:Disetujui,Ditolak',
-            'catatan_admin' => 'nullable|string|max:2000',
+        $validated = $request->validate([
+            'catatan_admin' => ['nullable', 'string', 'max:500'],
         ]);
 
-        DB::transaction(function () use ($peminjaman, $data) {
-            $pinjaman = Peminjaman::whereKey($peminjaman->id)
-                ->lockForUpdate()
-                ->firstOrFail();
+        if ($peminjaman->status !== 'Menunggu Persetujuan') {
+            return back()->withErrors([
+                'status' => 'Pengajuan ini sudah diproses sebelumnya.',
+            ]);
+        }
 
-            if ($pinjaman->status !== 'Menunggu') {
+        DB::transaction(function () use ($peminjaman, $validated) {
+            $peminjaman->refresh();
+            $barang = Barang::lockForUpdate()->findOrFail($peminjaman->barang_id);
+
+            if ($barang->jumlah < $peminjaman->jumlah_pinjam) {
                 throw ValidationException::withMessages([
-                    'status' => 'Permohonan sudah diproses.'
+                    'stok' => "Stok barang tidak mencukupi untuk menyetujui peminjaman (tersisa {$barang->jumlah} unit).",
                 ]);
             }
 
-            if ($data['status'] === 'Disetujui') {
-                $barang = DB::table('barangs')
-                    ->where('id', $pinjaman->barang_id)
-                    ->lockForUpdate()
-                    ->first();
+            $sisaStok = $barang->jumlah - $peminjaman->jumlah_pinjam;
 
-                $terpakai = DB::table('peminjaman')
-                    ->where('barang_id', $pinjaman->barang_id)
-                    ->whereIn('status', ['Disetujui', 'Dipinjam', 'Terlambat'])
-                    ->sum('jumlah');
+            $barang->update([
+                'jumlah' => $sisaStok,
+                'status' => $sisaStok === 0 ? 'Dipinjam' : 'Tersedia',
+            ]);
 
-                if (!$barang || $barang->kondisi !== 'Baik' ||
-                    $barang->jumlah - $terpakai < $pinjaman->jumlah) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Stok barang tidak mencukupi.'
-                    ]);
-                }
-
-                $user = DB::table('users')
-                    ->where('id', $pinjaman->user_id)
-                    ->first();
-
-                $pinjamanUser = DB::table('peminjaman')
-                    ->where('user_id', $pinjaman->user_id)
-                    ->whereIn('status', ['Disetujui', 'Dipinjam', 'Terlambat'])
-                    ->sum('jumlah');
-
-                if ($user && $pinjamanUser + $pinjaman->jumlah > $user->kuota_pinjam) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Kuota karyawan tidak mencukupi.'
-                    ]);
-                }
-            }
-
-            $pinjaman->update([
-                'status' => $data['status'],
-                'approved_by' => auth()->id(),
-                'approved_at' => now(),
-                'catatan_admin' => $data['catatan_admin'] ?? null,
+            $peminjaman->update([
+                'status' => 'Disetujui',
+                'catatan_admin' => $validated['catatan_admin'] ?? $peminjaman->catatan_admin,
             ]);
         });
 
-        return back()->with('success', 'Status peminjaman berhasil diperbarui.');
+        return redirect()
+            ->route('persetujuan-peminjaman.index')
+            ->with('success', "Pengajuan {$peminjaman->kode_peminjaman} berhasil disetujui dan stok barang diperbarui.");
     }
 
-    // Halaman pengembalian
-    public function pengembalian()
+    public function tolak(Request $request, Peminjaman $peminjaman)
     {
-        return view('page.pengembalian-barang');
-    }
-
-    // Proses pengembalian
-    public function prosesPengembalian(Request $request, Peminjaman $peminjaman)
-    {
-        $this->admin();
-
-        $data = $request->validate([
-            'tanggal_kembali_aktual' => 'nullable|date',
-            'kondisi_fisik' => 'required|in:Baik,Rusak Ringan,Rusak Berat,Hilang',
-            'aksesoris_lengkap' => 'required|boolean',
-            'nomor_bast' => 'nullable|string|max:100|unique:pengembalian,nomor_bast',
-            'catatan_inspeksi' => 'nullable|string|max:2000',
+        $validated = $request->validate([
+            'catatan_admin' => ['nullable', 'string', 'max:500'],
         ]);
 
-        DB::transaction(function () use ($peminjaman, $data) {
-            $pinjaman = Peminjaman::whereKey($peminjaman->id)
-                ->lockForUpdate()
-                ->firstOrFail();
+        if ($peminjaman->status !== 'Menunggu Persetujuan') {
+            return back()->withErrors([
+                'status' => 'Pengajuan ini sudah diproses sebelumnya.',
+            ]);
+        }
 
-            if (!in_array($pinjaman->status, [
-                'Disetujui', 'Dipinjam', 'Terlambat'
-            ])) {
-                throw ValidationException::withMessages([
-                    'status' => 'Peminjaman tidak aktif.'
-                ]);
-            }
+        $peminjaman->update([
+            'status' => 'Ditolak',
+            'catatan_admin' => $validated['catatan_admin'] ?? 'Ditolak oleh admin.',
+        ]);
 
-            Pengembalian::create([
-                'peminjaman_id' => $pinjaman->id,
-                'verified_by' => auth()->id(),
-                'tanggal_kembali_aktual' => $data['tanggal_kembali_aktual'] ?? now(),
-                'kondisi_fisik' => $data['kondisi_fisik'],
-                'aksesoris_lengkap' => $data['aksesoris_lengkap'],
-                'nomor_bast' => $data['nomor_bast'] ?? null,
-                'catatan_inspeksi' => $data['catatan_inspeksi'] ?? null,
+        return redirect()
+            ->route('persetujuan-peminjaman.index')
+            ->with('success', "Pengajuan {$peminjaman->kode_peminjaman} telah ditolak.");
+    }
+
+    public function pengembalian(Request $request)
+    {
+        $query = Peminjaman::query()
+            ->with('barang')
+            ->whereIn('status', ['Disetujui', 'Dikembalikan'])
+            ->latest();
+
+        if ($request->filled('search')) {
+            $search = trim($request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('kode_peminjaman', 'like', "%{$search}%")
+                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
+                    ->orWhere('divisi', 'like', "%{$search}%")
+                    ->orWhereHas('barang', function ($b) use ($search) {
+                        $b->where('nama_barang', 'like', "%{$search}%")
+                            ->orWhere('kode_barang', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($request->filled('status') && in_array($request->input('status'), ['Disetujui', 'Dikembalikan'], true)) {
+            $query->where('status', $request->input('status'));
+        }
+
+        $peminjamans = $query->paginate(10)->withQueryString();
+
+        $today = now()->startOfDay();
+
+        $stats = [
+            'aktif' => Peminjaman::where('status', 'Disetujui')->count(),
+            'jatuh_tempo' => Peminjaman::where('status', 'Disetujui')
+                ->whereDate('tanggal_kembali_rencana', '<', $today)
+                ->count(),
+            'dikembalikan' => Peminjaman::where('status', 'Dikembalikan')->count(),
+            'unit_dipinjam' => Peminjaman::where('status', 'Disetujui')->sum('jumlah_pinjam'),
+        ];
+
+        return view('page.pengembalian-barang', compact('peminjamans', 'stats'));
+    }
+
+    public function kembalikan(Request $request, Peminjaman $peminjaman)
+    {
+        $validated = $request->validate([
+            'tanggal_kembali_aktual' => ['required', 'date'],
+            'kondisi_kembali' => ['required', 'string', 'max:100'],
+            'catatan_admin' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if ($peminjaman->status !== 'Disetujui') {
+            return back()->withErrors([
+                'status' => 'Hanya peminjaman berstatus Disetujui yang dapat diproses pengembaliannya.',
+            ]);
+        }
+
+        DB::transaction(function () use ($peminjaman, $validated) {
+            $peminjaman->refresh();
+            $barang = Barang::lockForUpdate()->findOrFail($peminjaman->barang_id);
+
+            $stokBaru = $barang->jumlah + $peminjaman->jumlah_pinjam;
+
+            $barang->update([
+                'jumlah' => $stokBaru,
+                'status' => $stokBaru > 0 ? 'Tersedia' : $barang->status,
             ]);
 
-            $pinjaman->update(['status' => 'Selesai']);
-
-            $barang = DB::table('barangs')
-                ->where('id', $pinjaman->barang_id)
-                ->lockForUpdate()
-                ->first();
-
-            if ($barang) {
-                if ($data['kondisi_fisik'] === 'Baik') {
-                    $aktif = DB::table('peminjaman')
-                        ->where('barang_id', $barang->id)
-                        ->whereIn('status', $this->statusAktif())
-                        ->sum('jumlah');
-
-                    $pending = DB::table('peminjaman')
-                        ->where('barang_id', $barang->id)
-                        ->where('status', 'Menunggu')
-                        ->sum('jumlah');
-
-                    $tersedia = $barang->jumlah - $aktif;
-
-                    DB::table('barangs')
-                        ->where('id', $barang->id)
-                        ->update([
-                            'kondisi' => 'Baik',
-                            'status' => $tersedia > 0
-                                ? ($pending > 0 ? 'Sedang Diajukan' : 'Tersedia')
-                                : 'Dalam Penguasaan',
-                            'updated_at' => now(),
-                        ]);
-                } else {
-                    DB::table('barangs')
-                        ->where('id', $barang->id)
-                        ->update([
-                            'kondisi' => $data['kondisi_fisik'] === 'Rusak Ringan'
-                                ? 'Perlu Cek'
-                                : 'Rusak',
-                            'status' => 'Tidak Tersedia',
-                            'updated_at' => now(),
-                        ]);
-                }
-            }
+            $peminjaman->update([
+                'status' => 'Dikembalikan',
+                'tanggal_kembali_aktual' => $validated['tanggal_kembali_aktual'],
+                'kondisi_kembali' => $validated['kondisi_kembali'],
+                'catatan_admin' => $validated['catatan_admin'] ?? $peminjaman->catatan_admin,
+            ]);
         });
 
-        return back()->with('success', 'Pengembalian berhasil diverifikasi.');
+        return redirect()
+            ->route('pengembalian-barang.index')
+            ->with('success', "Pengembalian {$peminjaman->kode_peminjaman} berhasil dicatat dan stok barang dikembalikan.");
     }
 
-    // Jadwal pengembalian
-    public function jadwalPengembalian()
+    public function riwayat(Request $request)
     {
-        return view('page.jadwal-pengembalian');
+        $query = Peminjaman::query()->with('barang')->latest();
+
+        if ($request->filled('search')) {
+            $search = trim($request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('kode_peminjaman', 'like', "%{$search}%")
+                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
+                    ->orWhere('divisi', 'like', "%{$search}%")
+                    ->orWhereHas('barang', function ($b) use ($search) {
+                        $b->where('nama_barang', 'like', "%{$search}%")
+                            ->orWhere('kode_barang', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->input('status'));
+        }
+
+        if ($request->filled('dari_tanggal')) {
+            $query->whereDate('tanggal_pinjam', '>=', $request->input('dari_tanggal'));
+        }
+
+        if ($request->filled('sampai_tanggal')) {
+            $query->whereDate('tanggal_pinjam', '<=', $request->input('sampai_tanggal'));
+        }
+
+        $peminjamans = $query->paginate(15)->withQueryString();
+
+        $stats = [
+            'total' => Peminjaman::count(),
+            'menunggu' => Peminjaman::where('status', 'Menunggu Persetujuan')->count(),
+            'disetujui' => Peminjaman::where('status', 'Disetujui')->count(),
+            'ditolak' => Peminjaman::where('status', 'Ditolak')->count(),
+            'dikembalikan' => Peminjaman::where('status', 'Dikembalikan')->count(),
+        ];
+
+        return view('page.riwayat-peminjaman', compact('peminjamans', 'stats'));
     }
 
-    // Riwayat peminjaman
-    public function riwayat()
+    public function jadwalPengembalian(Request $request)
     {
-        return view('page.riwayat-peminjaman');
+        $query = Peminjaman::query()
+            ->with('barang')
+            ->where('status', 'Disetujui')
+            ->orderBy('tanggal_kembali_rencana', 'asc');
+
+        if ($request->filled('search')) {
+            $search = trim($request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('kode_peminjaman', 'like', "%{$search}%")
+                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
+                    ->orWhere('divisi', 'like', "%{$search}%")
+                    ->orWhereHas('barang', function ($b) use ($search) {
+                        $b->where('nama_barang', 'like', "%{$search}%")
+                            ->orWhere('kode_barang', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $today = now()->startOfDay();
+
+        if ($request->input('filter') === 'jatuh_tempo') {
+            $query->whereDate('tanggal_kembali_rencana', '<', $today);
+        } elseif ($request->input('filter') === 'hari_ini') {
+            $query->whereDate('tanggal_kembali_rencana', $today);
+        }
+
+        $jadwal = $query->paginate(10)->withQueryString();
+
+        $stats = [
+            'aktif' => Peminjaman::where('status', 'Disetujui')->count(),
+            'hari_ini' => Peminjaman::where('status', 'Disetujui')
+                ->whereDate('tanggal_kembali_rencana', $today)
+                ->count(),
+            'jatuh_tempo' => Peminjaman::where('status', 'Disetujui')
+                ->whereDate('tanggal_kembali_rencana', '<', $today)
+                ->count(),
+            'unit_dipinjam' => Peminjaman::where('status', 'Disetujui')->sum('jumlah_pinjam'),
+        ];
+
+        return view('page.jadwal-pengembalian', compact('jadwal', 'stats'));
     }
 }
