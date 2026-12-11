@@ -11,68 +11,72 @@ Route::get('/', function () {
     return redirect()->route('login');
 });
 
-Route::get('/dashboard', [DashboardController::class, 'index'])
-    ->name('dashboard');
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'showLogin'])
+        ->name('login');
 
-Route::get('/login', [AuthController::class, 'showLogin'])
-    ->name('login');
+    Route::post('/login', [AuthController::class, 'login'])
+        ->name('login.attempt');
+});
 
-Route::post('/login', [AuthController::class, 'login'])
-    ->name('login.attempt');
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout'])
+        ->name('logout');
 
-Route::post('/logout', [AuthController::class, 'logout'])
-    ->name('logout');
+    Route::get('/dashboard', [DashboardController::class, 'index'])
+        ->name('dashboard');
 
-Route::get('/manajemen-barang', [BarangController::class, 'index'])
-    ->name('manajemen-barang.index');
+    Route::get('/manajemen-barang', [BarangController::class, 'index'])
+        ->name('manajemen-barang.index');
 
-Route::post('/manajemen-barang', [BarangController::class, 'store'])
-    ->name('manajemen-barang.store');
+    Route::post('/manajemen-barang', [BarangController::class, 'store'])
+        ->name('manajemen-barang.store');
 
-Route::put('/manajemen-barang/{barang}', [BarangController::class, 'update'])
-    ->name('manajemen-barang.update');
+    Route::put('/manajemen-barang/{barang}', [BarangController::class, 'update'])
+        ->name('manajemen-barang.update');
 
-Route::delete('/manajemen-barang/{barang}', [BarangController::class, 'destroy'])
-    ->name('manajemen-barang.destroy');
+    Route::delete('/manajemen-barang/{barang}', [BarangController::class, 'destroy'])
+        ->name('manajemen-barang.destroy');
 
-Route::get('/manajemen-pengguna', [UserController::class, 'index'])
-    ->name('manajemen-pengguna.index');
+    Route::get('/manajemen-pengguna', [UserController::class, 'index'])
+        ->name('manajemen-pengguna.index');
 
-Route::post('/manajemen-pengguna', [UserController::class, 'store'])
-    ->name('manajemen-pengguna.store');
+    Route::post('/manajemen-pengguna', [UserController::class, 'store'])
+        ->name('manajemen-pengguna.store');
 
-Route::put('/manajemen-pengguna/{user}', [UserController::class, 'update'])
-    ->name('manajemen-pengguna.update');
+    Route::put('/manajemen-pengguna/{user}', [UserController::class, 'update'])
+        ->name('manajemen-pengguna.update');
 
-Route::delete('/manajemen-pengguna/{user}', [UserController::class, 'destroy'])
-    ->name('manajemen-pengguna.destroy');
+    Route::delete('/manajemen-pengguna/{user}', [UserController::class, 'destroy'])
+        ->name('manajemen-pengguna.destroy');
 
-Route::get('/formulir-peminjaman', [PeminjamanController::class, 'index'])
-    ->name('formulir-peminjaman.index');
+    Route::get('/formulir-peminjaman', [PeminjamanController::class, 'index'])
+        ->name('formulir-peminjaman.index');
 
-Route::post('/formulir-peminjaman', [PeminjamanController::class, 'store'])
-    ->name('formulir-peminjaman.store');
+    Route::post('/formulir-peminjaman', [PeminjamanController::class, 'store'])
+        ->name('formulir-peminjaman.store');
 
-Route::get('/persetujuan-peminjaman', [PeminjamanController::class, 'persetujuan'])
-    ->name('persetujuan-peminjaman.index');
+    Route::get('/persetujuan-peminjaman', [PeminjamanController::class, 'persetujuan'])
+        ->name('persetujuan-peminjaman.index');
 
-Route::post('/persetujuan-peminjaman/{peminjaman}/setujui', [PeminjamanController::class, 'setujui'])
-    ->name('persetujuan-peminjaman.setujui');
+    Route::post('/persetujuan-peminjaman/{peminjaman}/setujui', [PeminjamanController::class, 'setujui'])
+        ->name('persetujuan-peminjaman.setujui');
 
-Route::post('/persetujuan-peminjaman/{peminjaman}/tolak', [PeminjamanController::class, 'tolak'])
-    ->name('persetujuan-peminjaman.tolak');
+    Route::post('/persetujuan-peminjaman/{peminjaman}/tolak', [PeminjamanController::class, 'tolak'])
+        ->name('persetujuan-peminjaman.tolak');
 
-Route::get('/pengembalian-barang', [PeminjamanController::class, 'pengembalian'])
-    ->name('pengembalian-barang.index');
+    Route::get('/pengembalian-barang', [PeminjamanController::class, 'pengembalian'])
+        ->name('pengembalian-barang.index');
 
-Route::post('/pengembalian-barang/{peminjaman}/kembalikan', [PeminjamanController::class, 'kembalikan'])
-    ->name('pengembalian-barang.kembalikan');
+    Route::post('/pengembalian-barang/{peminjaman}/kembalikan', [PeminjamanController::class, 'kembalikan'])
+        ->name('pengembalian-barang.kembalikan');
 
-Route::get('/jadwal-pengembalian', [PeminjamanController::class, 'jadwalPengembalian'])
-    ->name('jadwal-pengembalian.index');
+    Route::get('/jadwal-pengembalian', [PeminjamanController::class, 'jadwalPengembalian'])
+        ->name('jadwal-pengembalian.index');
 
-Route::get('/riwayat-peminjaman', [PeminjamanController::class, 'riwayat'])
-    ->name('riwayat-peminjaman.index');
+    Route::get('/riwayat-peminjaman', [PeminjamanController::class, 'riwayat'])
+        ->name('riwayat-peminjaman.index');
 
-Route::view('/dashboard-karyawan', 'page.dashboard-karyawan');
-Route::view('/permohonan', 'page.permohonan');
+    Route::view('/dashboard-karyawan', 'page.dashboard-karyawan');
+    Route::view('/permohonan', 'page.permohonan');
+});
