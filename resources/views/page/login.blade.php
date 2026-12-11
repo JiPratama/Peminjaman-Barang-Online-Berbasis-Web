@@ -48,24 +48,6 @@
             justify-content: center;
         }
 
-        .btn-sso {
-            width: 100%;
-            padding: 10px;
-            border: 1px solid #cbd5e1;
-            background: #ffffff;
-            border-radius: 6px;
-            font-weight: 600;
-            font-size: 13px;
-            cursor: pointer;
-            margin-bottom: 14px;
-            color: #334155;
-            transition: background 0.15s ease;
-        }
-
-        .btn-sso:hover {
-            background: #f8fafc;
-        }
-
         .btn-submit {
             width: 100%;
             padding: 10px;
@@ -129,13 +111,6 @@
             cursor: pointer;
         }
 
-        .divider {
-            text-align: center;
-            font-size: 11px;
-            color: #94a3b8;
-            margin: 10px 0 14px;
-        }
-
         .error-box {
             background: #fef2f2;
             border: 1px solid #fecaca;
@@ -164,15 +139,12 @@
                 <h2 style="font-size: 20px; font-weight: bold; margin-bottom: 10px;">SEPAK</h2>
                 <p style="font-size: 13px; opacity: 0.9; line-height: 1.5;">Kelola &amp; Pinjam Inventaris Kantor Lebih Cepat dan Terdata</p>
             </div>
-            <div style="font-size: 11px; opacity: 0.8;">Integrated with Single Sign-On (SSO)</div>
+            <div style="font-size: 11px; opacity: 0.8;">Sistem Manajemen &amp; Peminjaman Inventaris</div>
         </div>
 
         <div class="right-form">
             <h3 style="font-size: 18px; margin-bottom: 4px; color: #1e293b;">Masuk ke Portal</h3>
-            <p style="font-size: 12px; color: #64748b; margin-bottom: 18px;">Gunakan Email atau SSO</p>
-
-            <button type="button" class="btn-sso" onclick="alert('SSO belum diaktifkan di mode lokal.')">Masuk dengan Email korporat</button>
-            <div class="divider">Atau masuk manual</div>
+            <p style="font-size: 12px; color: #64748b; margin-bottom: 18px;">Gunakan email dan password akun kamu</p>
 
             @if ($errors->any())
                 <div class="error-box">

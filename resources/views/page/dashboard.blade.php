@@ -11,11 +11,6 @@
             <h1 class="sp-title">Dashboard SEPAK</h1>
             <p class="sp-subtitle">Selamat datang di SEPAK. Ringkasan ketersediaan aset dan aktivitas inventaris kantor.</p>
         </div>
-
-        <div class="d-flex flex-wrap gap-2">
-            <a href="{{ route('manajemen-barang.index') }}" class="sp-btn sp-btn-primary">Kelola Barang</a>
-            <a href="{{ url('/formulir-peminjaman') }}" class="sp-btn sp-btn-outline">Form Peminjaman</a>
-        </div>
     </div>
 
     <div class="sp-stat-grid">
