@@ -79,4 +79,5 @@ Route::middleware('auth')->group(function () {
 
     Route::view('/dashboard-karyawan', 'page.dashboard-karyawan');
     Route::view('/permohonan', 'page.permohonan');
+    Route::view('/tentang-kami', 'page.tentang')->name('tentang-kami');
 });
