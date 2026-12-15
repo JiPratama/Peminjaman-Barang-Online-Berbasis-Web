@@ -16,6 +16,9 @@ return new class extends Migration
             $table->string('kode_peminjaman', 10)->unique();
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->foreignId('barang_id')->constrained('barangs')->cascadeOnDelete();
+            $table->string('nama_peminjam', 255)->nullable();
+            $table->string('departemen', 100)->nullable();
+            $table->string('kontak', 100)->nullable();
             $table->unsignedInteger('jumlah')->default(1);
             $table->date('tanggal_pinjam');
             $table->date('tanggal_kembali_rencana');

@@ -1,47 +1,3 @@
-@php
-    $db = \Illuminate\Support\Facades\DB::class;
-
-    $query = $db::table('barangs');
-
-    if (request('search')) {
-        $search = request('search');
-
-        $query->where(function ($q) use ($search) {
-            $q->where('nama_barang', 'like', "%{$search}%")
-              ->orWhere('kode_barang', 'like', "%{$search}%")
-              ->orWhere('nomor_seri', 'like', "%{$search}%");
-        });
-    }
-
-    if (request('kategori')) {
-        $query->where('kategori', request('kategori'));
-    }
-
-    if (request('status')) {
-        $query->where('status', request('status'));
-    }
-
-    $barangs = $query->orderByDesc('created_at')->paginate(10)->withQueryString();
-
-    $kategoriList = $db::table('kategori')
-        ->pluck('nama_kategori')
-        ->merge($db::table('barangs')->distinct()->pluck('kategori'))
-        ->filter()
-        ->unique()
-        ->values();
-
-    $stats = [
-        'total' => $db::table('barangs')->sum('jumlah'),
-        'tersedia' => $db::table('barangs')->where('status', 'Tersedia')->sum('jumlah'),
-        'penguasaan' => $db::table('barangs')->where('status', 'Dalam Penguasaan')->sum('jumlah'),
-        'perlu_cek' => $db::table('barangs')
-            ->where(function ($q) {
-                $q->whereIn('status', ['Tidak Tersedia', 'Sedang Diajukan'])
-                  ->orWhere('kondisi', 'Perlu Cek');
-            })->sum('jumlah'),
-    ];
-@endphp
-
 @extends('Layout.navbar')
 
 @section('navbar')
@@ -65,7 +21,7 @@
         <div class="alert alert-danger">{{ session('error') }}</div>
     @endif
 
-    @if($errors->any())
+    @if($errors->any() && !in_array(old('_form'), ['tambah', 'edit'], true))
         <div class="alert alert-danger">
             @foreach($errors->all() as $error)
                 <div>{{ $error }}</div>
@@ -103,7 +59,7 @@
             </button>
         </div>
 
-            <form method="GET" action="{{ route('manajemen-barang.index') }}" class="sp-toolbar-group mb-3">
+        <form method="GET" action="{{ route('manajemen-barang.index') }}" class="sp-toolbar-group mb-3">
             <input
                 class="sp-input sp-search"
                 type="search"
@@ -131,6 +87,7 @@
 
             <button class="sp-btn sp-btn-primary" type="submit">Cari</button>
             <a href="{{ route('manajemen-barang.index') }}" class="sp-btn sp-btn-outline">Reset</a>
+        </form>
 
         <div class="sp-table-wrap">
             <table class="sp-table">
@@ -216,52 +173,70 @@
 </div>
 
 <!-- Modal Tambah -->
-<div id="modalTambah" style="display:none;position:fixed;inset:0;background:#0008;z-index:9999;align-items:center;justify-content:center;padding:15px">
+<div id="modalTambah" onclick="if (event.target === this) closeTambahBarangModal()" style="display:none;position:fixed;inset:0;background:#0008;z-index:9999;align-items:center;justify-content:center;padding:15px">
     <div class="sp-card sp-card-pad" style="width:100%;max-width:550px;max-height:90vh;overflow:auto">
-        <h2 class="sp-card-title">Tambah Barang</h2>
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2 class="sp-card-title mb-0">Tambah Barang</h2>
+            <button type="button" class="btn-close" aria-label="Tutup" onclick="closeTambahBarangModal()"></button>
+        </div>
+
+        @if($errors->any() && old('_form') === 'tambah')
+            <div class="alert alert-danger py-2 px-3 small">
+                @foreach($errors->all() as $error)
+                    <div>{{ $error }}</div>
+                @endforeach
+            </div>
+        @endif
 
         <form method="POST" action="{{ route('manajemen-barang.store') }}">
             @csrf
+            <input type="hidden" name="_form" value="tambah">
 
-            <label class="sp-label">Kode Barang</label>
-            <input class="sp-input w-100 mb-2" name="kode_barang" required>
+            <label class="sp-label" for="t_kode">Kode Barang</label>
+            <input id="t_kode" class="sp-input w-100 mb-2" name="kode_barang" value="{{ old('_form') === 'tambah' ? old('kode_barang') : '' }}" placeholder="Contoh: MBP-15-018" required>
 
-            <label class="sp-label">Nomor Seri</label>
-            <input class="sp-input w-100 mb-2" name="nomor_seri">
+            <label class="sp-label" for="t_seri">Nomor Seri</label>
+            <input id="t_seri" class="sp-input w-100 mb-2" name="nomor_seri" value="{{ old('_form') === 'tambah' ? old('nomor_seri') : '' }}" placeholder="Opsional">
 
-            <label class="sp-label">Nama Barang</label>
-            <input class="sp-input w-100 mb-2" name="nama_barang" required>
+            <label class="sp-label" for="t_nama">Nama Barang</label>
+            <input id="t_nama" class="sp-input w-100 mb-2" name="nama_barang" value="{{ old('_form') === 'tambah' ? old('nama_barang') : '' }}" placeholder="Contoh: Laptop Dell Latitude 5430" required>
 
-            <label class="sp-label">Deskripsi</label>
-            <input class="sp-input w-100 mb-2" name="deskripsi">
+            <label class="sp-label" for="t_deskripsi">Deskripsi</label>
+            <input id="t_deskripsi" class="sp-input w-100 mb-2" name="deskripsi" value="{{ old('_form') === 'tambah' ? old('deskripsi') : '' }}" placeholder="Spesifikasi singkat atau keterangan">
 
-            <label class="sp-label">Kategori</label>
-            <select class="sp-select w-100 mb-2" name="kategori" required>
+            <label class="sp-label" for="t_kategori">Kategori</label>
+            <select id="t_kategori" class="sp-select w-100 mb-2" name="kategori" required>
+                <option value="">-- Pilih Kategori --</option>
                 @foreach($kategoriList as $kategori)
-                    <option value="{{ $kategori }}">{{ $kategori }}</option>
+                    <option value="{{ $kategori }}" @selected(old('_form') === 'tambah' && old('kategori') === $kategori)>
+                        {{ $kategori }}
+                    </option>
                 @endforeach
             </select>
 
-            <label class="sp-label">Jumlah</label>
-            <input class="sp-input w-100 mb-2" type="number" name="jumlah" min="0" value="1" required>
+            <label class="sp-label" for="t_jumlah">Jumlah</label>
+            <input id="t_jumlah" class="sp-input w-100 mb-2" type="number" name="jumlah" min="0" value="{{ old('_form') === 'tambah' ? old('jumlah', 1) : 1 }}" required>
 
-            <label class="sp-label">Kondisi</label>
-            <select class="sp-select w-100 mb-2" name="kondisi" required>
-                <option>Baik</option>
-                <option>Perlu Cek</option>
-                <option>Rusak</option>
+            <label class="sp-label" for="t_kondisi">Kondisi</label>
+            <select id="t_kondisi" class="sp-select w-100 mb-2" name="kondisi" required>
+                @foreach(['Baik', 'Perlu Cek', 'Rusak'] as $kondisi)
+                    <option value="{{ $kondisi }}" @selected((old('_form') === 'tambah' ? old('kondisi', 'Baik') : 'Baik') === $kondisi)>
+                        {{ $kondisi }}
+                    </option>
+                @endforeach
             </select>
 
-            <label class="sp-label">Status</label>
-            <select class="sp-select w-100 mb-3" name="status" required>
-                <option>Tersedia</option>
-                <option>Dalam Penguasaan</option>
-                <option>Sedang Diajukan</option>
-                <option>Tidak Tersedia</option>
+            <label class="sp-label" for="t_status">Status</label>
+            <select id="t_status" class="sp-select w-100 mb-3" name="status" required>
+                @foreach(['Tersedia', 'Dalam Penguasaan', 'Sedang Diajukan', 'Tidak Tersedia'] as $status)
+                    <option value="{{ $status }}" @selected((old('_form') === 'tambah' ? old('status', 'Tersedia') : 'Tersedia') === $status)>
+                        {{ $status }}
+                    </option>
+                @endforeach
             </select>
 
             <div class="d-flex justify-content-end gap-2">
-                <button type="button" class="sp-btn sp-btn-outline" onclick="document.getElementById('modalTambah').style.display='none'">Batal</button>
+                <button type="button" class="sp-btn sp-btn-outline" onclick="closeTambahBarangModal()">Batal</button>
                 <button type="submit" class="sp-btn sp-btn-primary">Simpan</button>
             </div>
         </form>
@@ -269,53 +244,71 @@
 </div>
 
 <!-- Modal Edit -->
-<div id="modalEdit" style="display:none;position:fixed;inset:0;background:#0008;z-index:9999;align-items:center;justify-content:center;padding:15px">
-    <div class="sp-card sp-card-pad" style="width:100%;max-width:550px">
-        <h2 class="sp-card-title">Edit Barang</h2>
+<div id="modalEdit" onclick="if (event.target === this) closeEditBarangModal()" style="display:none;position:fixed;inset:0;background:#0008;z-index:9999;align-items:center;justify-content:center;padding:15px">
+    <div class="sp-card sp-card-pad" style="width:100%;max-width:550px;max-height:90vh;overflow:auto">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2 class="sp-card-title mb-0">Edit Barang</h2>
+            <button type="button" class="btn-close" aria-label="Tutup" onclick="closeEditBarangModal()"></button>
+        </div>
+
+        @if($errors->any() && old('_form') === 'edit')
+            <div class="alert alert-danger py-2 px-3 small">
+                @foreach($errors->all() as $error)
+                    <div>{{ $error }}</div>
+                @endforeach
+            </div>
+        @endif
 
         <form id="formEdit" method="POST">
             @csrf
             @method('PUT')
+            <input type="hidden" name="_form" value="edit">
+            <input type="hidden" name="_edit_id" id="e_id" value="{{ old('_form') === 'edit' ? old('_edit_id') : '' }}">
 
-            <label class="sp-label">Kode Barang</label>
-            <input id="e_kode" class="sp-input w-100 mb-2" name="kode_barang" required>
+            <label class="sp-label" for="e_kode">Kode Barang</label>
+            <input id="e_kode" class="sp-input w-100 mb-2" name="kode_barang" value="{{ old('_form') === 'edit' ? old('kode_barang') : '' }}" required>
 
-            <label class="sp-label">Nomor Seri</label>
-            <input id="e_seri" class="sp-input w-100 mb-2" name="nomor_seri">
+            <label class="sp-label" for="e_seri">Nomor Seri</label>
+            <input id="e_seri" class="sp-input w-100 mb-2" name="nomor_seri" value="{{ old('_form') === 'edit' ? old('nomor_seri') : '' }}">
 
-            <label class="sp-label">Nama Barang</label>
-            <input id="e_nama" class="sp-input w-100 mb-2" name="nama_barang" required>
+            <label class="sp-label" for="e_nama">Nama Barang</label>
+            <input id="e_nama" class="sp-input w-100 mb-2" name="nama_barang" value="{{ old('_form') === 'edit' ? old('nama_barang') : '' }}" required>
 
-            <label class="sp-label">Deskripsi</label>
-            <input id="e_deskripsi" class="sp-input w-100 mb-2" name="deskripsi">
+            <label class="sp-label" for="e_deskripsi">Deskripsi</label>
+            <input id="e_deskripsi" class="sp-input w-100 mb-2" name="deskripsi" value="{{ old('_form') === 'edit' ? old('deskripsi') : '' }}">
 
-            <label class="sp-label">Kategori</label>
+            <label class="sp-label" for="e_kategori">Kategori</label>
             <select id="e_kategori" class="sp-select w-100 mb-2" name="kategori" required>
                 @foreach($kategoriList as $kategori)
-                    <option value="{{ $kategori }}">{{ $kategori }}</option>
+                    <option value="{{ $kategori }}" @selected(old('_form') === 'edit' && old('kategori') === $kategori)>
+                        {{ $kategori }}
+                    </option>
                 @endforeach
             </select>
 
-            <label class="sp-label">Jumlah</label>
-            <input id="e_jumlah" class="sp-input w-100 mb-2" type="number" name="jumlah" min="0" required>
+            <label class="sp-label" for="e_jumlah">Jumlah</label>
+            <input id="e_jumlah" class="sp-input w-100 mb-2" type="number" name="jumlah" min="0" value="{{ old('_form') === 'edit' ? old('jumlah') : '' }}" required>
 
-            <label class="sp-label">Kondisi</label>
-            <select id="e_kondisi" class="sp-select w-100 mb-2" name="kondisi">
-                <option>Baik</option>
-                <option>Perlu Cek</option>
-                <option>Rusak</option>
+            <label class="sp-label" for="e_kondisi">Kondisi</label>
+            <select id="e_kondisi" class="sp-select w-100 mb-2" name="kondisi" required>
+                @foreach(['Baik', 'Perlu Cek', 'Rusak'] as $kondisi)
+                    <option value="{{ $kondisi }}" @selected(old('_form') === 'edit' && old('kondisi') === $kondisi)>
+                        {{ $kondisi }}
+                    </option>
+                @endforeach
             </select>
 
-            <label class="sp-label">Status</label>
-            <select id="e_status" class="sp-select w-100 mb-3" name="status">
-                <option>Tersedia</option>
-                <option>Dalam Penguasaan</option>
-                <option>Sedang Diajukan</option>
-                <option>Tidak Tersedia</option>
+            <label class="sp-label" for="e_status">Status</label>
+            <select id="e_status" class="sp-select w-100 mb-3" name="status" required>
+                @foreach(['Tersedia', 'Dalam Penguasaan', 'Sedang Diajukan', 'Tidak Tersedia'] as $status)
+                    <option value="{{ $status }}" @selected(old('_form') === 'edit' && old('status') === $status)>
+                        {{ $status }}
+                    </option>
+                @endforeach
             </select>
 
             <div class="d-flex justify-content-end gap-2">
-                <button type="button" class="sp-btn sp-btn-outline" onclick="document.getElementById('modalEdit').style.display='none'">Batal</button>
+                <button type="button" class="sp-btn sp-btn-outline" onclick="closeEditBarangModal()">Batal</button>
                 <button type="submit" class="sp-btn sp-btn-primary">Simpan Perubahan</button>
             </div>
         </form>
@@ -327,10 +320,19 @@
         document.getElementById('modalTambah').style.display = 'flex';
     }
 
+    function closeTambahBarangModal() {
+        document.getElementById('modalTambah').style.display = 'none';
+    }
+
+    function closeEditBarangModal() {
+        document.getElementById('modalEdit').style.display = 'none';
+    }
+
     function editBarang(button) {
         const barang = JSON.parse(button.dataset.barang);
 
         document.getElementById('formEdit').action = `/manajemen-barang/${barang.id}`;
+        document.getElementById('e_id').value = barang.id ?? '';
         document.getElementById('e_kode').value = barang.kode_barang ?? '';
         document.getElementById('e_seri').value = barang.nomor_seri ?? '';
         document.getElementById('e_nama').value = barang.nama_barang ?? '';
@@ -343,8 +345,22 @@
         document.getElementById('modalEdit').style.display = 'flex';
     }
 
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+            closeTambahBarangModal();
+            closeEditBarangModal();
+        }
+    });
+
     @if($errors->any())
-        document.addEventListener('DOMContentLoaded', openTambahBarangModal);
+        document.addEventListener('DOMContentLoaded', function () {
+            @if(old('_form') === 'edit' && old('_edit_id'))
+                document.getElementById('formEdit').action = '/manajemen-barang/' + @json(old('_edit_id'));
+                document.getElementById('modalEdit').style.display = 'flex';
+            @else
+                openTambahBarangModal();
+            @endif
+        });
     @endif
 </script>
 @endsection

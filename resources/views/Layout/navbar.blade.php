@@ -82,7 +82,7 @@
                 </li>
 
                 <li>
-                    <a href="{{ url('/pengembalian-barang') }}" class="nav-link {{ request()->is('pengembalian-barang*') ? 'active' : '' }}">
+                    <a href="{{ route('pengembalian-barang.index') }}" class="nav-link {{ request()->is('pengembalian-barang*') ? 'active' : '' }}">
                         Pengembalian
                     </a>
                 </li>
@@ -94,7 +94,7 @@
                 </li>
 
                 <li>
-                    <a href="#" class="nav-link">
+                    <a href="{{ route('tentang-kami') }}" class="nav-link {{ request()->is('tentang-kami*') ? 'active' : '' }}">
                         Tentang Kami
                     </a>
                 </li>

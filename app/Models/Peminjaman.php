@@ -15,7 +15,7 @@ class Peminjaman extends Model
         'user_id',
         'barang_id',
         'nama_peminjam',
-        'divisi',
+        'departemen',
         'kontak',
         'jumlah',
         'jumlah_pinjam',

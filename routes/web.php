@@ -59,6 +59,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/persetujuan-peminjaman', [PeminjamanController::class, 'persetujuan'])
         ->name('persetujuan-peminjaman.index');
 
+    Route::post('/persetujuan-peminjaman', [PeminjamanController::class, 'storePersetujuan'])
+        ->name('persetujuan-peminjaman.store');
+
+    Route::put('/persetujuan-peminjaman/{peminjaman}', [PeminjamanController::class, 'updatePersetujuan'])
+        ->name('persetujuan-peminjaman.update');
+
+    Route::delete('/persetujuan-peminjaman/{peminjaman}', [PeminjamanController::class, 'destroyPersetujuan'])
+        ->name('persetujuan-peminjaman.destroy');
+
     Route::post('/persetujuan-peminjaman/{peminjaman}/setujui', [PeminjamanController::class, 'setujui'])
         ->name('persetujuan-peminjaman.setujui');
 
@@ -79,4 +88,5 @@ Route::middleware('auth')->group(function () {
 
     Route::view('/dashboard-karyawan', 'page.dashboard-karyawan');
     Route::view('/permohonan', 'page.permohonan');
+    Route::view('/tentang-kami', 'page.tentang')->name('tentang-kami');
 });
