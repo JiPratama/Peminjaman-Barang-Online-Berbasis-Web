@@ -2,10 +2,10 @@
 
 @php
     $anggotaTim = [
-        ['label' => 'Anggota 1', 'nama' => '', 'nim' => '', 'peran' => '', 'foto' => null],
-        ['label' => 'Anggota 2', 'nama' => '', 'nim' => '', 'peran' => '', 'foto' => null],
-        ['label' => 'Anggota 3', 'nama' => '', 'nim' => '', 'peran' => '', 'foto' => null],
-        ['label' => 'Anggota 4', 'nama' => '', 'nim' => '', 'peran' => '', 'foto' => null],
+        ['label' => 'Anggota 1', 'nama' => 'Muzhaffar Fakih Danda', 'nim' => '2450081005', 'peran' => '', 'foto' => null],
+        ['label' => 'Anggota 2', 'nama' => 'Hanif Ibrahim', 'nim' => '2450081017', 'peran' => '', 'foto' => null],
+        ['label' => 'Anggota 3', 'nama' => 'Muhamad Aji Pratama', 'nim' => '2450081024', 'peran' => '', 'foto' => null],
+        ['label' => 'Anggota 4', 'nama' => 'Rofid Kamaludin', 'nim' => '2450081040', 'peran' => '', 'foto' => null],
     ];
 @endphp
 
@@ -27,7 +27,7 @@
         <div class="sp-toolbar">
             <div>
                 <h2 class="sp-card-title">Tim Pengembang</h2>
-                <p class="sp-card-note">Daftar empat anggota pengembang aplikasi SEPAK (nama dan foto siap diisi).</p>
+                <p class="sp-card-note">Daftar empat anggota pengembang aplikasi SEPAK.</p>
             </div>
             <span class="sp-badge sp-badge-blue">4 Anggota</span>
         </div>
@@ -58,13 +58,15 @@
                             {{ $anggota['nama'] !== '' ? $anggota['nama'] : '—' }}
                         </div>
                         <div class="sp-small sp-muted mb-1" style="min-height: 18px;">
-                            {{ $anggota['nim'] !== '' ? $anggota['nim'] : 'NIM / ID belum diisi' }}
+                            {{ $anggota['nim'] !== '' ? 'NIM: ' . $anggota['nim'] : 'NIM / ID belum diisi' }}
                         </div>
-                        <div class="mt-auto pt-2">
-                            <span class="sp-badge sp-badge-gray">
-                                {{ $anggota['peran'] !== '' ? $anggota['peran'] : 'Peran belum diisi' }}
-                            </span>
-                        </div>
+                        @if ($anggota['peran'] !== '')
+                            <div class="mt-auto pt-2">
+                                <span class="sp-badge sp-badge-gray">
+                                    {{ $anggota['peran'] }}
+                                </span>
+                            </div>
+                        @endif
                     </div>
                 </div>
             @endforeach
@@ -72,7 +74,7 @@
     </div>
 
     <div class="row g-4">
-        <div class="col-lg-7">
+        <div class="col-12">
             <div class="sp-card sp-card-pad h-100">
                 <h2 class="sp-card-title mb-2">Mengenai Aplikasi</h2>
                 <p class="sp-muted mb-3" style="line-height: 1.65;">

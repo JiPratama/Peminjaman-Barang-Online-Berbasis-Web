@@ -26,6 +26,14 @@ class TentangKamiTest extends TestCase
         $response->assertSee('Anggota 2');
         $response->assertSee('Anggota 3');
         $response->assertSee('Anggota 4');
+        $response->assertSee('Muzhaffar Fakih Danda');
+        $response->assertSee('2450081005');
+        $response->assertSee('Hanif Ibrahim');
+        $response->assertSee('2450081017');
+        $response->assertSee('Muhamad Aji Pratama');
+        $response->assertSee('2450081024');
+        $response->assertSee('Rofid Kamaludin');
+        $response->assertSee('2450081040');
         $response->assertSee('Foto Anggota 1');
         $response->assertSee('Foto Anggota 4');
         $response->assertSee(route('tentang-kami'), false);
