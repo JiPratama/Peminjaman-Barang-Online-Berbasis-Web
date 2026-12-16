@@ -11,11 +11,6 @@
             <h1 class="sp-title">Dashboard SEPAK</h1>
             <p class="sp-subtitle">Ringkasan inventaris, peminjaman aktif, pengembalian, dan aktivitas pengguna dari database.</p>
         </div>
-
-        <div class="d-flex flex-wrap gap-2">
-            <a href="{{ route('manajemen-barang.index') }}" class="sp-btn sp-btn-primary">Kelola Barang</a>
-            <a href="{{ route('pengembalian-barang.index') }}" class="sp-btn sp-btn-outline">Lihat Pengembalian Barang</a>
-        </div>
     </div>
 
     <div class="sp-stat-grid">
@@ -143,6 +138,7 @@
                         <tbody>
                             @forelse ($recentBarangs as $barang)
                                 @php
+                                    $qty = $barang->jumlah_total ?? $barang->jumlah ?? 0;
                                     $barangBadge = match ($barang->status) {
                                         'Tersedia' => 'sp-badge-green',
                                         'Dalam Penguasaan' => 'sp-badge-blue',
@@ -154,7 +150,7 @@
                                     <td><strong>{{ $barang->kode_barang }}</strong></td>
                                     <td>{{ $barang->nama_barang }}</td>
                                     <td>{{ $barang->kategori }}</td>
-                                    <td>{{ $barang->jumlah }} unit</td>
+                                    <td>{{ $qty }} unit</td>
                                     <td>{{ $barang->kondisi }}</td>
                                     <td><span class="sp-badge {{ $barangBadge }}">{{ $barang->status }}</span></td>
                                 </tr>

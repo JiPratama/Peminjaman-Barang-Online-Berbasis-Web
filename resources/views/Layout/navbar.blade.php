@@ -57,29 +57,25 @@
                     </a>
                 </li>
 
-                <li>
-                    <a href="{{ route('manajemen-barang.index') }}" class="nav-link {{ request()->is('manajemen-barang*') ? 'active' : '' }}">
-                        Manajemen Barang
-                    </a>
-                </li>
+                @if(Auth::check() && Auth::user()->role === 'admin')
+                    <li>
+                        <a href="{{ route('manajemen-barang.index') }}" class="nav-link {{ request()->is('manajemen-barang*') ? 'active' : '' }}">
+                            Manajemen Barang
+                        </a>
+                    </li>
 
-                <li>
-                    <a href="{{ route('manajemen-pengguna.index') }}" class="nav-link {{ request()->is('manajemen-pengguna*') ? 'active' : '' }}">
-                        Manajemen Pengguna
-                    </a>
-                </li>
+                    <li>
+                        <a href="{{ route('manajemen-pengguna.index') }}" class="nav-link {{ request()->is('manajemen-pengguna*') ? 'active' : '' }}">
+                            Manajemen Pengguna
+                        </a>
+                    </li>
 
-                <li>
-                    <a href="{{ url('/formulir-peminjaman') }}" class="nav-link {{ request()->is('formulir-peminjaman*') ? 'active' : '' }}">
-                        Peminjaman
-                    </a>
-                </li>
-
-                <li>
-                    <a href="{{ url('/persetujuan-peminjaman') }}" class="nav-link {{ request()->is('persetujuan-peminjaman*') ? 'active' : '' }}">
-                        Persetujuan
-                    </a>
-                </li>
+                    <li>
+                        <a href="{{ url('/persetujuan-peminjaman') }}" class="nav-link {{ request()->is('persetujuan-peminjaman*') ? 'active' : '' }}">
+                            Persetujuan
+                        </a>
+                    </li>
+                @endif
 
                 <li>
                     <a href="{{ route('pengembalian-barang.index') }}" class="nav-link {{ request()->is('pengembalian-barang*') ? 'active' : '' }}">
