@@ -1,4 +1,4 @@
-@extends('Layout.navbar')
+@extends('Layout.navbar-admin')
 
 @section('navbar')
 @include('Layout.sepak-style')
@@ -203,6 +203,13 @@
                                 <div class="sp-item-name">{{ $verifikator?->name ?? '-' }}</div>
                                 <div class="sp-item-code">
                                     {{ $pengembalian->catatan_inspeksi ?: 'Tidak ada catatan inspeksi.' }}
+                                </div>
+                                <div class="mt-2">
+                                    <a href="{{ route('pengembalian-barang.bast', $pengembalian) }}"
+                                       target="_blank"
+                                       class="sp-btn sp-btn-outline sp-btn-sm">
+                                        🖨 Cetak BAST
+                                    </a>
                                 </div>
                             </td>
                         </tr>

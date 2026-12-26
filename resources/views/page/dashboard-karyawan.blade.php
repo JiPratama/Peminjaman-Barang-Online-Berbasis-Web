@@ -43,7 +43,7 @@
         ->get();
 @endphp
 
-@extends('Layout.navbar')
+@extends('Layout.navbar-karyawan')
 
 @section('navbar')
 @include('Layout.sepak-style')
@@ -57,7 +57,7 @@
             <p class="sp-subtitle">Pantau peminjaman dan jadwal pengembalian Anda.</p>
         </div>
 
-        <a href="{{ url('/formulir-peminjaman') }}" class="sp-btn sp-btn-primary">
+        <a href="{{ route('formulir-peminjaman.index') }}" class="sp-btn sp-btn-primary">
             + Ajukan Peminjaman
         </a>
     </div>
@@ -131,7 +131,7 @@
                 </div>
             @endforelse
 
-            <a href="{{ url('/jadwal-pengembalian') }}" class="sp-btn sp-btn-outline sp-btn-sm mt-2">
+            <a href="{{ route('jadwal-pengembalian.index') }}" class="sp-btn sp-btn-outline sp-btn-sm mt-2">
                 Lihat Jadwal Pengembalian
             </a>
         </div>
@@ -172,7 +172,7 @@
                     <p class="sp-muted text-center py-3">Belum ada permohonan peminjaman.</p>
                 @endforelse
 
-                <a href="{{ url('/permohonan') }}" class="sp-btn sp-btn-outline sp-btn-sm w-100">
+                <a href="{{ route('permohonan.index') }}" class="sp-btn sp-btn-outline sp-btn-sm w-100">
                     Lihat Semua Permohonan
                 </a>
             </div>

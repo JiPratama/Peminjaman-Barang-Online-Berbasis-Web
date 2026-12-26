@@ -1,4 +1,4 @@
-@extends('Layout.navbar')
+@extends('Layout.navbar-admin')
 
 @section('navbar')
 @include('Layout.sepak-style')

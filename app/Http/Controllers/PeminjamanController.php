@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 
 class PeminjamanController extends Controller
 {
-    public function index(Request $request)
+    public function index()
     {
         $barangs = Barang::query()
             ->where('status', 'Tersedia')
@@ -22,42 +22,8 @@ class PeminjamanController extends Controller
             ->orderBy('nama_barang')
             ->get();
 
-        $isAdmin = Auth::user()?->role === 'admin';
-
-        $query = Peminjaman::query()
-            ->with(['barang', 'user'])
-            ->latest();
-
-        if (!$isAdmin) {
-            $query->where('user_id', Auth::id());
-        }
-
-        if ($request->filled('search')) {
-            $search = trim((string) $request->input('search'));
-
-            $query->where(function ($q) use ($search): void {
-                $q->where('kode_peminjaman', 'like', "%{$search}%")
-                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
-                    ->orWhere('departemen', 'like', "%{$search}%")
-                    ->orWhere('kontak', 'like', "%{$search}%")
-                    ->orWhere('keperluan', 'like', "%{$search}%")
-                    ->orWhereHas('user', function ($u) use ($search): void {
-                        $u->where('name', 'like', "%{$search}%")
-                            ->orWhere('departemen', 'like', "%{$search}%")
-                            ->orWhere('nip', 'like', "%{$search}%");
-                    })
-                    ->orWhereHas('barang', function ($b) use ($search): void {
-                        $b->where('nama_barang', 'like', "%{$search}%")
-                            ->orWhere('kode_barang', 'like', "%{$search}%");
-                    });
-            });
-        }
-
-        if ($request->filled('status')) {
-            $query->where('status', $request->input('status'));
-        }
-
-        $peminjamans = $query->paginate(10)->withQueryString();
+        $user = Auth::user();
+        $isAdmin = $user?->role === 'admin';
 
         $statsQuery = Peminjaman::query();
         if (!$isAdmin) {
@@ -71,7 +37,72 @@ class PeminjamanController extends Controller
             'selesai' => (clone $statsQuery)->where('status', 'Selesai')->count(),
         ];
 
-        return view('page.formulir-peminjaman', compact('barangs', 'peminjamans', 'stats'));
+        $kuota = (int) ($user?->kuota_pinjam ?? 3);
+        $pinjamanAktif = $user ? $user->jumlahPinjamanAktif() : 0;
+        $sisaKuota = max(0, $kuota - $pinjamanAktif);
+
+        return view('page.formulir-peminjaman', compact('barangs', 'stats', 'kuota', 'sisaKuota'));
+    }
+
+    public function permohonan(Request $request)
+    {
+        $userId = Auth::id();
+
+        $statsBase = Peminjaman::query()->where('user_id', $userId);
+
+        $stats = [
+            'total' => (clone $statsBase)->count(),
+            'menunggu' => (clone $statsBase)->where('status', 'Menunggu')->count(),
+            'disetujui' => (clone $statsBase)->whereIn('status', ['Disetujui', 'Dipinjam'])->count(),
+            'selesai' => (clone $statsBase)->where('status', 'Selesai')->count(),
+        ];
+
+        $query = Peminjaman::query()
+            ->with('barang')
+            ->where('user_id', $userId)
+            ->latest();
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->query('search'));
+
+            $query->where(function ($q) use ($search): void {
+                $q->where('kode_peminjaman', 'like', "%{$search}%")
+                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
+                    ->orWhere('departemen', 'like', "%{$search}%")
+                    ->orWhere('kontak', 'like', "%{$search}%")
+                    ->orWhere('keperluan', 'like', "%{$search}%")
+                    ->orWhereHas('barang', function ($b) use ($search): void {
+                        $b->where('nama_barang', 'like', "%{$search}%")
+                            ->orWhere('kode_barang', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', (string) $request->query('status'));
+        }
+
+        $peminjamans = $query->paginate(10)->withQueryString();
+
+        return view('page.permohonan', compact('peminjamans', 'stats'));
+    }
+
+    public function batalkan(Peminjaman $peminjaman)
+    {
+        abort_unless($peminjaman->user_id === Auth::id(), 403);
+
+        if ($peminjaman->status !== 'Menunggu') {
+            return redirect()
+                ->route('permohonan.index')
+                ->with('error', 'Hanya permohonan berstatus Menunggu yang dapat dibatalkan.');
+        }
+
+        $kode = $peminjaman->kode_peminjaman;
+        $peminjaman->delete();
+
+        return redirect()
+            ->route('permohonan.index')
+            ->with('success', "Permohonan {$kode} berhasil dibatalkan.");
     }
 
     public function store(Request $request)
@@ -99,6 +130,17 @@ class PeminjamanController extends Controller
         ]);
 
         DB::transaction(function () use ($validated): void {
+            $user = Auth::user();
+            $kuota = (int) ($user?->kuota_pinjam ?? 3);
+            $pinjamanAktif = $user ? $user->jumlahPinjamanAktif() : 0;
+            $sisaKuota = max(0, $kuota - $pinjamanAktif);
+
+            if ($user && !$user->isAdmin() && ($pinjamanAktif + $validated['jumlah']) > $kuota) {
+                throw ValidationException::withMessages([
+                    'jumlah' => "Jumlah pinjam melebihi sisa kuota Anda (sisa kuota: {$sisaKuota} dari {$kuota} unit).",
+                ]);
+            }
+
             $barang = Barang::lockForUpdate()->findOrFail($validated['barang_id']);
 
             if ($barang->status !== 'Tersedia' || $barang->jumlah < $validated['jumlah']) {
@@ -567,15 +609,36 @@ class PeminjamanController extends Controller
 
     public function riwayat(Request $request)
     {
-        $query = Peminjaman::query()->with('barang')->latest();
+        $isAdmin = Auth::user()?->isAdmin() ?? false;
+
+        $baseQuery = Peminjaman::query()
+            ->whereIn('status', ['Selesai', 'Ditolak']);
+
+        if (!$isAdmin) {
+            $baseQuery->where('user_id', Auth::id());
+        }
+
+        $stats = [
+            'total' => (clone $baseQuery)->count(),
+            'selesai' => (clone $baseQuery)->where('status', 'Selesai')->count(),
+            'ditolak' => (clone $baseQuery)->where('status', 'Ditolak')->count(),
+        ];
+
+        $query = (clone $baseQuery)
+            ->with(['barang', 'user', 'pengembalian.verifikator'])
+            ->latest('updated_at');
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
+            $search = trim((string) $request->query('search'));
+
+            $query->where(function ($q) use ($search): void {
                 $q->where('kode_peminjaman', 'like', "%{$search}%")
                     ->orWhere('nama_peminjam', 'like', "%{$search}%")
-                    ->orWhere('divisi', 'like', "%{$search}%")
-                    ->orWhereHas('barang', function ($b) use ($search) {
+                    ->orWhere('departemen', 'like', "%{$search}%")
+                    ->orWhereHas('user', function ($u) use ($search): void {
+                        $u->where('name', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('barang', function ($b) use ($search): void {
                         $b->where('nama_barang', 'like', "%{$search}%")
                             ->orWhere('kode_barang', 'like', "%{$search}%");
                     });
@@ -583,72 +646,161 @@ class PeminjamanController extends Controller
         }
 
         if ($request->filled('status')) {
-            $query->where('status', $request->input('status'));
+            $query->where('status', (string) $request->query('status'));
         }
 
-        if ($request->filled('dari_tanggal')) {
-            $query->whereDate('tanggal_pinjam', '>=', $request->input('dari_tanggal'));
-        }
+        $riwayats = $query->paginate(10)->withQueryString();
 
-        if ($request->filled('sampai_tanggal')) {
-            $query->whereDate('tanggal_pinjam', '<=', $request->input('sampai_tanggal'));
-        }
-
-        $peminjamans = $query->paginate(15)->withQueryString();
-
-        $stats = [
-            'total' => Peminjaman::count(),
-            'menunggu' => Peminjaman::where('status', 'Menunggu Persetujuan')->count(),
-            'disetujui' => Peminjaman::where('status', 'Disetujui')->count(),
-            'ditolak' => Peminjaman::where('status', 'Ditolak')->count(),
-            'dikembalikan' => Peminjaman::where('status', 'Dikembalikan')->count(),
-        ];
-
-        return view('page.riwayat-peminjaman', compact('peminjamans', 'stats'));
+        return view('page.riwayat-peminjaman', compact('riwayats', 'stats', 'isAdmin'));
     }
 
-    public function jadwalPengembalian(Request $request)
+    public function exportRiwayat(Request $request)
     {
+        $isAdmin = Auth::user()?->isAdmin() ?? false;
+
         $query = Peminjaman::query()
-            ->with('barang')
-            ->where('status', 'Disetujui')
-            ->orderBy('tanggal_kembali_rencana', 'asc');
+            ->with(['barang', 'user', 'pengembalian.verifikator'])
+            ->whereIn('status', ['Selesai', 'Ditolak'])
+            ->latest('updated_at');
+
+        if (!$isAdmin) {
+            $query->where('user_id', Auth::id());
+        }
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
+            $search = trim((string) $request->query('search'));
+
+            $query->where(function ($q) use ($search): void {
                 $q->where('kode_peminjaman', 'like', "%{$search}%")
                     ->orWhere('nama_peminjam', 'like', "%{$search}%")
-                    ->orWhere('divisi', 'like', "%{$search}%")
-                    ->orWhereHas('barang', function ($b) use ($search) {
+                    ->orWhere('departemen', 'like', "%{$search}%")
+                    ->orWhereHas('user', function ($u) use ($search): void {
+                        $u->where('name', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('barang', function ($b) use ($search): void {
                         $b->where('nama_barang', 'like', "%{$search}%")
                             ->orWhere('kode_barang', 'like', "%{$search}%");
                     });
             });
         }
 
-        $today = now()->startOfDay();
-
-        if ($request->input('filter') === 'jatuh_tempo') {
-            $query->whereDate('tanggal_kembali_rencana', '<', $today);
-        } elseif ($request->input('filter') === 'hari_ini') {
-            $query->whereDate('tanggal_kembali_rencana', $today);
+        if ($request->filled('status')) {
+            $query->where('status', (string) $request->query('status'));
         }
 
-        $jadwal = $query->paginate(10)->withQueryString();
+        $rows = $query->get();
+        $filename = 'laporan-peminjaman-' . now()->format('Ymd-His') . '.csv';
+
+        return response()->streamDownload(function () use ($rows): void {
+            $handle = fopen('php://output', 'w');
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            fputcsv($handle, [
+                'Kode Peminjaman',
+                'Peminjam',
+                'Departemen',
+                'Kode Barang',
+                'Nama Barang',
+                'Jumlah',
+                'Tanggal Pinjam',
+                'Rencana Kembali',
+                'Aktual Kembali',
+                'Kondisi Fisik',
+                'Nomor BAST',
+                'Petugas Verifikator',
+                'Status',
+            ]);
+
+            foreach ($rows as $row) {
+                $pengembalian = $row->pengembalian;
+                fputcsv($handle, [
+                    $row->kode_peminjaman,
+                    $row->nama_peminjam ?: ($row->user?->name ?? '-'),
+                    $row->departemen ?: ($row->user?->departemen ?? '-'),
+                    $row->barang?->kode_barang ?? '-',
+                    $row->barang?->nama_barang ?? '-',
+                    $row->jumlah,
+                    $row->tanggal_pinjam?->format('Y-m-d') ?? '-',
+                    $row->tanggal_kembali_rencana?->format('Y-m-d') ?? '-',
+                    $pengembalian?->tanggal_kembali_aktual?->format('Y-m-d H:i') ?? '-',
+                    $pengembalian?->kondisi_fisik ?? '-',
+                    $pengembalian?->nomor_bast ?? '-',
+                    $pengembalian?->verifikator?->name ?? '-',
+                    $row->status,
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    public function cetakBast(Pengembalian $pengembalian)
+    {
+        abort_unless(Auth::user()?->isAdmin(), 403);
+
+        $pengembalian->load(['peminjaman.barang', 'peminjaman.user', 'verifikator']);
+
+        return view('page.cetak-bast', compact('pengembalian'));
+    }
+
+    public function jadwalPengembalian(Request $request)
+    {
+        $isAdmin = Auth::user()?->isAdmin() ?? false;
+
+        $baseQuery = Peminjaman::query()
+            ->whereIn('status', ['Disetujui', 'Dipinjam', 'Terlambat']);
+
+        if (!$isAdmin) {
+            $baseQuery->where('user_id', Auth::id());
+        }
+
+        $today = today();
 
         $stats = [
-            'aktif' => Peminjaman::where('status', 'Disetujui')->count(),
-            'hari_ini' => Peminjaman::where('status', 'Disetujui')
+            'total' => (clone $baseQuery)->count(),
+            'hari_ini' => (clone $baseQuery)
                 ->whereDate('tanggal_kembali_rencana', $today)
                 ->count(),
-            'jatuh_tempo' => Peminjaman::where('status', 'Disetujui')
-                ->whereDate('tanggal_kembali_rencana', '<', $today)
+            'akan_datang' => (clone $baseQuery)
+                ->whereBetween('tanggal_kembali_rencana', [
+                    $today->copy()->addDay()->toDateString(),
+                    $today->copy()->addDays(7)->toDateString(),
+                ])
                 ->count(),
-            'unit_dipinjam' => Peminjaman::where('status', 'Disetujui')->sum('jumlah_pinjam'),
+            'terlambat' => (clone $baseQuery)
+                ->where(function ($q) use ($today): void {
+                    $q->where('status', 'Terlambat')
+                        ->orWhereDate('tanggal_kembali_rencana', '<', $today);
+                })
+                ->count(),
         ];
 
-        return view('page.jadwal-pengembalian', compact('jadwal', 'stats'));
+        $query = (clone $baseQuery)
+            ->with(['user', 'barang'])
+            ->orderBy('tanggal_kembali_rencana');
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->query('search'));
+
+            $query->where(function ($q) use ($search): void {
+                $q->where('kode_peminjaman', 'like', "%{$search}%")
+                    ->orWhere('nama_peminjam', 'like', "%{$search}%")
+                    ->orWhere('departemen', 'like', "%{$search}%")
+                    ->orWhereHas('user', function ($u) use ($search): void {
+                        $u->where('name', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('barang', function ($b) use ($search): void {
+                        $b->where('nama_barang', 'like', "%{$search}%")
+                            ->orWhere('kode_barang', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $jadwals = $query->get();
+
+        return view('page.jadwal-pengembalian', compact('jadwals', 'stats', 'isAdmin'));
     }
 
     private function generateKodePeminjaman(): string

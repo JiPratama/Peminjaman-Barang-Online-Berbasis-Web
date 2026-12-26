@@ -1,8 +1,7 @@
-@extends('layouts.app')
+@extends('Layout.navbar')
 
-@section('title', 'Profil & Keamanan')
-
-@section('content')
+@section('navbar')
+@include('Layout.sepak-style')
 <div class="sepak-page">
     <div class="sp-page-head">
         <div>
@@ -12,7 +11,19 @@
         </div>
     </div>
 
-    @include('layouts.flash')
+    @if (session('success'))
+        <div class="alert alert-success mb-3">{{ session('success') }}</div>
+    @endif
+
+    @if ($errors->any())
+        <div class="alert alert-danger mb-3">
+            <ul class="mb-0">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     <div class="row g-4">
         <div class="col-lg-6">
