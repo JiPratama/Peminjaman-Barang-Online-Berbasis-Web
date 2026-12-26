@@ -1,14 +1,5 @@
 @extends('Layout.navbar')
 
-@php
-    $anggotaTim = [
-        ['label' => 'Anggota 1', 'nama' => 'Muzhaffar Fakih Danda', 'nim' => '2450081005', 'peran' => '', 'foto' => null],
-        ['label' => 'Anggota 2', 'nama' => 'Hanif Ibrahim', 'nim' => '2450081017', 'peran' => '', 'foto' => null],
-        ['label' => 'Anggota 3', 'nama' => 'Muhamad Aji Pratama', 'nim' => '2450081024', 'peran' => '', 'foto' => null],
-        ['label' => 'Anggota 4', 'nama' => 'Rofid Kamaludin', 'nim' => '2450081040', 'peran' => '', 'foto' => null],
-    ];
-@endphp
-
 @section('navbar')
 @include('Layout.sepak-style')
 
@@ -20,56 +11,46 @@
             <p class="sp-subtitle">Profil tim pengembang dan informasi Sistem Elektronik Peminjaman Aset &amp; Inventaris Kantor.</p>
         </div>
 
-        <a href="{{ route('dashboard') }}" class="sp-btn sp-btn-outline">← Kembali ke Dashboard</a>
+        <a href="{{ auth()->user()?->isAdmin() ? route('dashboard') : route('dashboard.karyawan') }}" class="sp-btn sp-btn-outline">← Kembali ke Dashboard</a>
     </div>
 
     <div class="sp-card sp-card-pad mb-4">
-        <div class="sp-toolbar">
-            <div>
-                <h2 class="sp-card-title">Tim Pengembang</h2>
-                <p class="sp-card-note">Daftar empat anggota pengembang aplikasi SEPAK.</p>
-            </div>
-            <span class="sp-badge sp-badge-blue">4 Anggota</span>
+        <div class="text-center mb-4">
+            <p class="sp-card-note">Daftar anggota tim pengembang aplikasi SEPAK.</p>
         </div>
 
-        <div class="row g-3">
-            @foreach ($anggotaTim as $anggota)
-                <div class="col-12 col-sm-6 col-xl-3">
-                    <div class="sp-card sp-card-pad h-100 d-flex flex-column text-center">
-                        <div class="mb-3">
-                            @if (!empty($anggota['foto']))
-                                <img
-                                    src="{{ asset($anggota['foto']) }}"
-                                    alt="{{ $anggota['nama'] ?: $anggota['label'] }}"
-                                    class="img-fluid rounded-3 border"
-                                    style="width: 100%; height: 190px; object-fit: cover;">
-                            @else
-                                <div class="sp-photo-placeholder" style="min-height: 190px;">
-                                    <div>
-                                        <div class="fw-semibold mb-1">Foto {{ $anggota['label'] }}</div>
-                                        <div class="sp-small">Belum diisi</div>
-                                    </div>
-                                </div>
-                            @endif
-                        </div>
-
-                        <div class="sp-item-code mb-1">{{ $anggota['label'] }}</div>
-                        <div class="sp-item-name fs-6 mb-1" style="min-height: 24px;">
-                            {{ $anggota['nama'] !== '' ? $anggota['nama'] : '—' }}
-                        </div>
-                        <div class="sp-small sp-muted mb-1" style="min-height: 18px;">
-                            {{ $anggota['nim'] !== '' ? 'NIM: ' . $anggota['nim'] : 'NIM / ID belum diisi' }}
-                        </div>
-                        @if ($anggota['peran'] !== '')
-                            <div class="mt-auto pt-2">
-                                <span class="sp-badge sp-badge-gray">
-                                    {{ $anggota['peran'] }}
-                                </span>
-                            </div>
-                        @endif
-                    </div>
+        <div class="row g-3 justify-content-center">
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="sp-card sp-card-pad h-100 d-flex flex-column justify-content-center align-items-center text-center py-4" style="min-height: 135px;">
+                    <div class="sp-item-code mt-0 mb-1">Anggota 1</div>
+                    <div class="sp-item-name fs-6 mb-1">Muzhaffar Fakih Danda</div>
+                    <div class="sp-small sp-muted">NIM: 2450081005</div>
                 </div>
-            @endforeach
+            </div>
+
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="sp-card sp-card-pad h-100 d-flex flex-column justify-content-center align-items-center text-center py-4" style="min-height: 135px;">
+                    <div class="sp-item-code mt-0 mb-1">Anggota 2</div>
+                    <div class="sp-item-name fs-6 mb-1">Hanif Ibrahim</div>
+                    <div class="sp-small sp-muted">NIM: 2450081017</div>
+                </div>
+            </div>
+
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="sp-card sp-card-pad h-100 d-flex flex-column justify-content-center align-items-center text-center py-4" style="min-height: 135px;">
+                    <div class="sp-item-code mt-0 mb-1">Anggota 3</div>
+                    <div class="sp-item-name fs-6 mb-1">Muhamad Aji Pratama</div>
+                    <div class="sp-small sp-muted">NIM: 2450081024</div>
+                </div>
+            </div>
+
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="sp-card sp-card-pad h-100 d-flex flex-column justify-content-center align-items-center text-center py-4" style="min-height: 135px;">
+                    <div class="sp-item-code mt-0 mb-1">Anggota 4</div>
+                    <div class="sp-item-name fs-6 mb-1">Rofid Kamaludin</div>
+                    <div class="sp-small sp-muted">NIM: 2450081040</div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -92,7 +73,6 @@
                 </ol>
             </div>
         </div>
-
     </div>
 </div>
 @endsection

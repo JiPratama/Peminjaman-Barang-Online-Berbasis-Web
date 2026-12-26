@@ -53,6 +53,44 @@ class BarangController extends Controller
         return view('page.manajemen-barang', compact('barangs', 'kategoriList', 'stats'));
     }
 
+    public function katalog(Request $request): View
+    {
+        $query = Barang::query();
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->query('search'));
+
+            $query->where(function ($q) use ($search): void {
+                $q->where('nama_barang', 'like', "%{$search}%")
+                    ->orWhere('kode_barang', 'like', "%{$search}%")
+                    ->orWhere('deskripsi', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('kategori') && $request->query('kategori') !== 'Semua Kategori') {
+            $query->where('kategori', (string) $request->query('kategori'));
+        }
+
+        if ($request->boolean('tersedia_saja')) {
+            $query->where('status', 'Tersedia')->where('jumlah', '>', 0);
+        }
+
+        $barangs = $query->orderByRaw("CASE WHEN status = 'Tersedia' AND jumlah > 0 THEN 0 ELSE 1 END")
+            ->orderBy('nama_barang')
+            ->paginate(12)
+            ->withQueryString();
+
+        $kategoriList = $this->getKategoriList();
+
+        $stats = [
+            'total_jenis' => Barang::count(),
+            'tersedia' => (int) Barang::where('status', 'Tersedia')->sum('jumlah'),
+            'dipinjam' => (int) Barang::where('status', 'Dalam Penguasaan')->sum('jumlah'),
+        ];
+
+        return view('page.katalog-barang', compact('barangs', 'kategoriList', 'stats'));
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([

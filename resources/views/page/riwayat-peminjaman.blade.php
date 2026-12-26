@@ -1,64 +1,5 @@
 @extends('Layout.navbar')
 
-@php
-    $db = \Illuminate\Support\Facades\DB::class;
-    $isAdmin = auth()->user()->role === 'admin';
-
-    $base = $db::table('peminjaman')
-        ->whereIn('status', ['Selesai', 'Ditolak']);
-
-    if (!$isAdmin) {
-        $base->where('user_id', auth()->id());
-    }
-
-    $stats = [
-        'total' => (clone $base)->count(),
-        'selesai' => (clone $base)->where('status', 'Selesai')->count(),
-        'ditolak' => (clone $base)->where('status', 'Ditolak')->count(),
-    ];
-
-    $query = $db::table('peminjaman as p')
-        ->join('barangs as b', 'b.id', '=', 'p.barang_id')
-        ->join('users as u', 'u.id', '=', 'p.user_id')
-        ->leftJoin('pengembalian as pg', 'pg.peminjaman_id', '=', 'p.id')
-        ->leftJoin('users as v', 'v.id', '=', 'pg.verified_by')
-        ->whereIn('p.status', ['Selesai', 'Ditolak'])
-        ->select(
-            'p.*',
-            'b.nama_barang',
-            'b.kode_barang',
-            'b.kategori',
-            'u.name as nama_peminjam',
-            'pg.tanggal_kembali_aktual',
-            'pg.kondisi_fisik',
-            'pg.nomor_bast',
-            'pg.catatan_inspeksi',
-            'v.name as nama_verifikator'
-        );
-
-    if (!$isAdmin) {
-        $query->where('p.user_id', auth()->id());
-    }
-
-    if (request('search')) {
-        $search = request('search');
-
-        $query->where(function ($q) use ($search) {
-            $q->where('p.kode_peminjaman', 'like', "%{$search}%")
-              ->orWhere('b.nama_barang', 'like', "%{$search}%")
-              ->orWhere('u.name', 'like', "%{$search}%");
-        });
-    }
-
-    if (request('status')) {
-        $query->where('p.status', request('status'));
-    }
-
-    $riwayats = $query->orderByDesc('p.updated_at')
-        ->paginate(10)
-        ->withQueryString();
-@endphp
-
 @section('navbar')
 @include('Layout.sepak-style')
 
@@ -70,13 +11,17 @@
             <h1 class="sp-title">Riwayat Peminjaman</h1>
             <p class="sp-subtitle">Riwayat transaksi peminjaman yang sudah selesai atau ditolak.</p>
         </div>
+
+        <a href="{{ route('riwayat-peminjaman.export', request()->query()) }}" class="sp-btn sp-btn-outline">
+            ⬇ Export CSV
+        </a>
     </div>
 
     <div class="sp-stat-grid">
-        @foreach([
-            ['Total Riwayat', $stats['total']],
-            ['Selesai', $stats['selesai']],
-            ['Ditolak', $stats['ditolak']],
+        @foreach ([
+            ['Total Riwayat', $stats['total'] ?? 0],
+            ['Selesai', $stats['selesai'] ?? 0],
+            ['Ditolak', $stats['ditolak'] ?? 0],
         ] as $item)
             <div class="sp-card sp-stat">
                 <div>
@@ -90,23 +35,21 @@
 
     <div class="sp-card sp-card-pad">
 
-        <form method="GET" action="{{ route('riwayat-peminjaman.index') }}"
-            class="sp-toolbar-group mb-3">
-
+        <form method="GET" action="{{ route('riwayat-peminjaman.index') }}" class="sp-toolbar-group mb-3">
             <input
                 type="search"
                 name="search"
                 class="sp-input sp-search"
                 placeholder="Cari kode, nama barang, atau peminjam..."
-                value="{{ request('search') }}">
+                value="{{ request()->query('search') }}">
 
-            <select name="status" class="sp-select" onchange="this.form.submit()">
+            <select name="status" class="sp-select" style="width: 190px;" onchange="this.form.submit()">
                 <option value="">Semua Riwayat</option>
-                <option value="Selesai" @selected(request('status') == 'Selesai')>Selesai</option>
-                <option value="Ditolak" @selected(request('status') == 'Ditolak')>Ditolak</option>
+                <option value="Selesai" @selected(request()->query('status') === 'Selesai')>Selesai</option>
+                <option value="Ditolak" @selected(request()->query('status') === 'Ditolak')>Ditolak</option>
             </select>
 
-            <button class="sp-btn sp-btn-primary">Cari</button>
+            <button type="submit" class="sp-btn sp-btn-primary">Cari</button>
             <a href="{{ route('riwayat-peminjaman.index') }}" class="sp-btn sp-btn-outline">Reset</a>
         </form>
 
@@ -115,7 +58,7 @@
                 <thead>
                     <tr>
                         <th>Kode Peminjaman</th>
-                        @if($isAdmin)
+                        @if ($isAdmin)
                             <th>Peminjam</th>
                         @endif
                         <th>Barang</th>
@@ -129,45 +72,46 @@
                 </thead>
 
                 <tbody>
-                    @forelse($riwayats as $r)
+                    @forelse ($riwayats as $r)
+                        @php
+                            $pengembalian = $r->pengembalian;
+                        @endphp
                         <tr>
                             <td><strong>{{ $r->kode_peminjaman }}</strong></td>
 
-                            @if($isAdmin)
-                                <td>{{ $r->nama_peminjam }}</td>
+                            @if ($isAdmin)
+                                <td>{{ $r->nama_peminjam ?: ($r->user?->name ?? '-') }}</td>
                             @endif
 
                             <td>
-                                <div class="sp-item-name">{{ $r->nama_barang }}</div>
-                                <div class="sp-item-code">{{ $r->kode_barang }} · {{ $r->kategori }}</div>
+                                <div class="sp-item-name">{{ $r->barang?->nama_barang ?? '-' }}</div>
+                                <div class="sp-item-code">{{ $r->barang?->kode_barang ?? '-' }} · {{ $r->barang?->kategori ?? '-' }}</div>
                             </td>
 
-                            <td>{{ \Carbon\Carbon::parse($r->tanggal_pinjam)->format('d-m-Y') }}</td>
+                            <td>{{ $r->tanggal_pinjam?->format('d-m-Y') ?? '-' }}</td>
 
-                            <td>{{ \Carbon\Carbon::parse($r->tanggal_kembali_rencana)->format('d-m-Y') }}</td>
+                            <td>{{ $r->tanggal_kembali_rencana?->format('d-m-Y') ?? '-' }}</td>
 
                             <td>
-                                {{ $r->tanggal_kembali_aktual
-                                    ? \Carbon\Carbon::parse($r->tanggal_kembali_aktual)->format('d-m-Y H:i')
-                                    : '-' }}
+                                {{ $pengembalian?->tanggal_kembali_aktual?->format('d-m-Y H:i') ?? '-' }}
                             </td>
 
-                            <td>{{ $r->kondisi_fisik ?: '-' }}</td>
+                            <td>{{ $pengembalian?->kondisi_fisik ?: '-' }}</td>
 
-                            <td>{{ $r->nama_verifikator ?: '-' }}</td>
+                            <td>{{ $pengembalian?->verifikator?->name ?: '-' }}</td>
 
                             <td>
-                                <span class="sp-badge {{ $r->status == 'Selesai' ? 'sp-badge-green' : 'sp-badge-red' }}">
+                                <span class="sp-badge {{ $r->status === 'Selesai' ? 'sp-badge-green' : 'sp-badge-red' }}">
                                     {{ $r->status }}
                                 </span>
                             </td>
                         </tr>
 
-                        @if($r->catatan_inspeksi)
+                        @if ($pengembalian?->catatan_inspeksi)
                             <tr>
                                 <td colspan="{{ $isAdmin ? 9 : 8 }}">
                                     <span class="sp-small sp-muted">
-                                        Catatan inspeksi: {{ $r->catatan_inspeksi }}
+                                        Catatan inspeksi: {{ $pengembalian->catatan_inspeksi }}
                                     </span>
                                 </td>
                             </tr>
@@ -184,9 +128,11 @@
             </table>
         </div>
 
-        <div class="mt-3">
-            {{ $riwayats->links() }}
-        </div>
+        @if ($riwayats->hasPages())
+            <div class="mt-3">
+                {{ $riwayats->links() }}
+            </div>
+        @endif
 
     </div>
 </div>

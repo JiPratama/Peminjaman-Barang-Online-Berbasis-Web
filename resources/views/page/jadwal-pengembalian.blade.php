@@ -1,47 +1,5 @@
 @extends('Layout.navbar')
 
-@php
-    $db = \Illuminate\Support\Facades\DB::class;
-    $isAdmin = auth()->user()->role === 'admin';
-
-    $base = $db::table('peminjaman')
-        ->whereIn('status', ['Disetujui', 'Dipinjam', 'Terlambat']);
-
-    if (!$isAdmin) {
-        $base->where('user_id', auth()->id());
-    }
-
-    $stats = [
-        'total' => (clone $base)->count(),
-        'hari_ini' => (clone $base)
-            ->whereDate('tanggal_kembali_rencana', today())
-            ->count(),
-        'akan_datang' => (clone $base)
-            ->whereBetween('tanggal_kembali_rencana', [
-                today()->addDay()->toDateString(),
-                today()->addDays(7)->toDateString()
-            ])
-            ->count(),
-        'terlambat' => (clone $base)
-            ->where('status', 'Terlambat')
-            ->count(),
-    ];
-
-    $jadwals = $db::table('peminjaman as p')
-        ->join('users as u', 'u.id', '=', 'p.user_id')
-        ->join('barangs as b', 'b.id', '=', 'p.barang_id')
-        ->whereIn('p.status', ['Disetujui', 'Dipinjam', 'Terlambat'])
-        ->when(!$isAdmin, fn($q) => $q->where('p.user_id', auth()->id()))
-        ->select(
-            'p.*',
-            'u.name as nama_peminjam',
-            'b.nama_barang',
-            'b.kode_barang'
-        )
-        ->orderBy('p.tanggal_kembali_rencana')
-        ->get();
-@endphp
-
 @section('navbar')
 @include('Layout.sepak-style')
 
@@ -56,11 +14,11 @@
     </div>
 
     <div class="sp-stat-grid">
-        @foreach([
-            ['Total Jadwal Aktif', $stats['total']],
-            ['Jatuh Tempo Hari Ini', $stats['hari_ini']],
-            ['Akan Jatuh Tempo 7 Hari', $stats['akan_datang']],
-            ['Terlambat', $stats['terlambat']],
+        @foreach ([
+            ['Total Jadwal Aktif', $stats['total'] ?? 0],
+            ['Jatuh Tempo Hari Ini', $stats['hari_ini'] ?? 0],
+            ['Akan Jatuh Tempo 7 Hari', $stats['akan_datang'] ?? 0],
+            ['Terlambat', $stats['terlambat'] ?? 0],
         ] as $item)
             <div class="sp-card sp-stat">
                 <div>
@@ -86,7 +44,7 @@
                 <thead>
                     <tr>
                         <th>Kode Peminjaman</th>
-                        @if($isAdmin)
+                        @if ($isAdmin)
                             <th>Nama Peminjam</th>
                         @endif
                         <th>Nama Barang</th>
@@ -99,34 +57,34 @@
                 </thead>
 
                 <tbody>
-                    @forelse($jadwals as $jadwal)
+                    @forelse ($jadwals as $jadwal)
                         @php
-                            $tanggalKembali = \Carbon\Carbon::parse($jadwal->tanggal_kembali_rencana);
-                            $sisaHari = now()->startOfDay()->diffInDays($tanggalKembali, false);
+                            $tanggalKembali = $jadwal->tanggal_kembali_rencana;
+                            $sisaHari = $tanggalKembali ? now()->startOfDay()->diffInDays($tanggalKembali->copy()->startOfDay(), false) : 0;
                         @endphp
 
                         <tr>
                             <td><strong>{{ $jadwal->kode_peminjaman }}</strong></td>
 
-                            @if($isAdmin)
-                                <td>{{ $jadwal->nama_peminjam }}</td>
+                            @if ($isAdmin)
+                                <td>{{ $jadwal->nama_peminjam ?: ($jadwal->user?->name ?? '-') }}</td>
                             @endif
 
                             <td>
-                                <div class="sp-item-name">{{ $jadwal->nama_barang }}</div>
-                                <div class="sp-item-code">{{ $jadwal->kode_barang }}</div>
+                                <div class="sp-item-name">{{ $jadwal->barang?->nama_barang ?? '-' }}</div>
+                                <div class="sp-item-code">{{ $jadwal->barang?->kode_barang ?? '-' }}</div>
                             </td>
 
                             <td>{{ $jadwal->jumlah }} unit</td>
 
-                            <td>{{ \Carbon\Carbon::parse($jadwal->tanggal_pinjam)->format('d-m-Y') }}</td>
+                            <td>{{ $jadwal->tanggal_pinjam?->format('d-m-Y') ?? '-' }}</td>
 
-                            <td>{{ $tanggalKembali->format('d-m-Y') }}</td>
+                            <td>{{ $tanggalKembali?->format('d-m-Y') ?? '-' }}</td>
 
                             <td>
-                                @if($sisaHari < 0)
+                                @if ($sisaHari < 0)
                                     <span class="sp-badge sp-badge-red">Terlambat {{ abs($sisaHari) }} hari</span>
-                                @elseif($sisaHari == 0)
+                                @elseif ($sisaHari === 0)
                                     <span class="sp-badge sp-badge-yellow">Hari ini</span>
                                 @else
                                     <span class="sp-badge sp-badge-blue">{{ $sisaHari }} hari lagi</span>

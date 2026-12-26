@@ -1,4 +1,4 @@
-@extends('Layout.navbar')
+@extends('Layout.navbar-karyawan')
 
 @section('navbar')
 @include('Layout.sepak-style')
@@ -9,8 +9,12 @@
         <div>
             <div class="sp-eyebrow">Transaksi / Peminjaman</div>
             <h1 class="sp-title">Formulir Peminjaman</h1>
-            <p class="sp-subtitle">Ajukan peminjaman aset inventaris dan pantau status pengajuan yang masuk.</p>
+            <p class="sp-subtitle">Isi formulir di bawah ini untuk mengajukan peminjaman aset inventaris.</p>
         </div>
+
+        <a href="{{ route('permohonan.index') }}" class="sp-btn sp-btn-outline">
+            Lihat Permohonan Saya →
+        </a>
     </div>
 
     @if (session('success'))
@@ -68,15 +72,22 @@
     </div>
 
     <!-- Form Pengajuan Peminjaman -->
-    <div class="sp-card sp-card-pad mb-4">
-        <div class="mb-3">
-            <h2 class="sp-card-title mb-0">Form Pengajuan Pinjam Barang</h2>
-            <p class="sp-card-note mb-0">Pilih barang yang tersedia, tentukan jumlah dan jadwal peminjaman, lalu isi keperluan.</p>
+    <div class="sp-card sp-card-pad">
+        <div class="sp-toolbar mb-3">
+            <div>
+                <h2 class="sp-card-title mb-0">Form Pengajuan Pinjam Barang</h2>
+                <p class="sp-card-note mb-0">Pilih barang yang tersedia, tentukan jumlah dan jadwal peminjaman, lalu isi keperluan.</p>
+            </div>
+            @if (isset($kuota, $sisaKuota))
+                <span class="sp-badge {{ $sisaKuota > 0 ? 'sp-badge-blue' : 'sp-badge-red' }}">
+                    Sisa Kuota: {{ $sisaKuota }} / {{ $kuota }} unit
+                </span>
+            @endif
         </div>
 
         @if ($barangs->isEmpty())
             <div class="alert alert-warning mb-3">
-                Saat ini belum ada barang berstatus <strong>Tersedia</strong> dengan stok lebih dari 0. Silakan tambahkan atau perbarui stok di halaman <a href="{{ route('manajemen-barang.index') }}" class="alert-link">Manajemen Barang</a>.
+                Saat ini belum ada barang berstatus <strong>Tersedia</strong> dengan stok lebih dari 0. Silakan hubungi Administrator inventaris.
             </div>
         @endif
 
@@ -123,7 +134,7 @@
                     <select id="barang_id" name="barang_id" class="sp-select w-100" required>
                         <option value="">-- Pilih Barang --</option>
                         @foreach ($barangs as $barang)
-                            <option value="{{ $barang->id }}" @selected(old('barang_id') == $barang->id)>
+                            <option value="{{ $barang->id }}" @selected((string) old('barang_id', request()->query('barang_id')) === (string) $barang->id)>
                                 {{ $barang->kode_barang }} - {{ $barang->nama_barang }} (Stok: {{ $barang->jumlah }} Unit)
                             </option>
                         @endforeach
@@ -156,94 +167,6 @@
                 <button type="submit" class="sp-btn sp-btn-primary" @disabled($barangs->isEmpty())>Kirim Pengajuan</button>
             </div>
         </form>
-    </div>
-
-    <!-- Daftar Pengajuan Peminjaman -->
-    <div class="sp-card sp-card-pad">
-        <div class="sp-toolbar">
-            <div>
-                <h2 class="sp-card-title">Daftar Pengajuan Peminjaman</h2>
-                <p class="sp-card-note">Pantau pengajuan yang sedang menunggu persetujuan maupun yang sudah diproses.</p>
-            </div>
-
-            <form method="GET" action="{{ route('formulir-peminjaman.index') }}" class="sp-toolbar-group">
-                <input
-                    class="sp-input sp-search"
-                    type="search"
-                    name="search"
-                    value="{{ request('search') }}"
-                    placeholder="Cari kode, peminjam, atau barang...">
-
-                <select class="sp-select" name="status" style="width:185px" onchange="this.form.submit()">
-                    <option value="">Semua Status</option>
-                    @foreach (['Menunggu', 'Disetujui', 'Dipinjam', 'Selesai', 'Terlambat', 'Ditolak'] as $status)
-                        <option value="{{ $status }}" @selected(request('status') === $status)>{{ $status }}</option>
-                    @endforeach
-                </select>
-            </form>
-        </div>
-
-        <div class="sp-table-wrap">
-            <table class="sp-table">
-                <thead>
-                    <tr>
-                        <th>Kode</th>
-                        <th>Peminjam</th>
-                        <th>Barang</th>
-                        <th>Jumlah</th>
-                        <th>Tgl Pinjam</th>
-                        <th>Rencana Kembali</th>
-                        <th>Status</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse ($peminjamans as $item)
-                        <tr>
-                            <td><strong>{{ $item->kode_peminjaman }}</strong></td>
-                            <td>
-                                <div class="sp-item-name">{{ $item->nama_peminjam ?: ($item->user?->name ?? '-') }}</div>
-                                <div class="sp-item-code">
-                                    {{ $item->departemen ?: ($item->user?->departemen ?: '-') }}
-                                    @if ($item->kontak ?: $item->user?->no_telepon)
-                                        · {{ $item->kontak ?: $item->user?->no_telepon }}
-                                    @endif
-                                </div>
-                            </td>
-                            <td>
-                                <div class="sp-item-name">{{ $item->barang?->nama_barang ?? '-' }}</div>
-                                <div class="sp-item-code">{{ $item->keperluan ?: '-' }}</div>
-                            </td>
-                            <td>{{ $item->jumlah }} Unit</td>
-                            <td>{{ $item->tanggal_pinjam?->format('d M Y') ?? '-' }}</td>
-                            <td>{{ $item->tanggal_kembali_rencana?->format('d M Y') ?? '-' }}</td>
-                            <td>
-                                @php
-                                    $badgeClass = match ($item->status) {
-                                        'Disetujui', 'Dipinjam' => 'sp-badge-green',
-                                        'Menunggu' => 'sp-badge-yellow',
-                                        'Selesai' => 'sp-badge-blue',
-                                        default => 'sp-badge-red',
-                                    };
-                                @endphp
-                                <span class="sp-badge {{ $badgeClass }}">{{ $item->status }}</span>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="7" class="text-center py-4 sp-muted">
-                                Belum ada data pengajuan peminjaman.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-
-        @if ($peminjamans->hasPages())
-            <div class="mt-3">
-                {{ $peminjamans->links() }}
-            </div>
-        @endif
     </div>
 
 </div>

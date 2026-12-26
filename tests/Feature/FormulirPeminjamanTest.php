@@ -89,6 +89,11 @@ class FormulirPeminjamanTest extends TestCase
         $this->actingAs($karyawan)
             ->get(route('formulir-peminjaman.index'))
             ->assertOk()
+            ->assertDontSee('Daftar Pengajuan Peminjaman');
+
+        $this->actingAs($karyawan)
+            ->get(route('permohonan.index'))
+            ->assertOk()
             ->assertSee('Rizky Pratama')
             ->assertSee('Divisi Operasional')
             ->assertSee('081234567899');

@@ -6,12 +6,18 @@ use App\Models\Barang;
 use App\Models\Peminjaman;
 use App\Models\Pengembalian;
 use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(): View
+    public function index(): View|RedirectResponse
     {
+        if (!Auth::user()?->isAdmin()) {
+            return redirect()->route('dashboard.karyawan');
+        }
+
         $today = now()->toDateString();
 
         $terlambatCount = Peminjaman::query()
